@@ -265,6 +265,7 @@ func main() {
 	feedbackHandler := handlers.NewFeedbackHandler(feedbackStore, authStore)
 	referralHandler := handlers.NewReferralHandler(referralStore, referralService)
 	mdAmbulanceHandler := handlers.NewMDAmbulanceHandler(adminStore, authStore, eventBus)
+	accountDeleteHandler := handlers.NewAccountDeleteHandler(authStore, adminStore, hospitalStore, rideStore, paymentStore, walletStore, locationStore, storageService, eventBus)
 
 	// Subscribe EventBus Subscribers
 	websocket.NewWSNotifier(wsManager).SubscribeTo(eventBus)
@@ -522,6 +523,8 @@ func main() {
 	// V8: Token refresh, V4: Logout, V18: Sessions
 	mux.HandleFunc("POST /api/v2/auth/refresh", middleware.RateLimit(authHandler.HandleRefreshToken, refreshIPLimiter))
 	mux.Handle("POST /api/v2/auth/logout", jwtAuth(http.HandlerFunc(authHandler.HandleLogout)))
+	mux.Handle("POST /api/v2/auth/delete-account/preflight", jwtAuth(http.HandlerFunc(accountDeleteHandler.HandleDeleteAccountPreflight)))
+	mux.Handle("POST /api/v2/auth/delete-account", jwtAuth(http.HandlerFunc(accountDeleteHandler.HandleDeleteAccount)))
 	mux.Handle("POST /api/v2/auth/sessions", jwtAuth(http.HandlerFunc(authHandler.HandleListSessions)))
 	mux.Handle("POST /api/v2/auth/sessions/revoke", jwtAuth(http.HandlerFunc(authHandler.HandleRevokeSession)))
 

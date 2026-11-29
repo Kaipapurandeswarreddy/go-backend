@@ -4,11 +4,57 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"ambigo-backend/api/response"
 	"ambigo-backend/internal/auth"
 	"github.com/golang-jwt/jwt/v5"
 )
+
+const revokedUserTTL = 24 * time.Hour
+
+var revokedUsers sync.Map // map[userID string]time.Time (deletion timestamp)
+
+// RevokeUserTokens marks all existing JWTs for userID as revoked immediately.
+// Used on permanent account deletion so unexpired access tokens (15m-24h) cannot be replayed.
+func RevokeUserTokens(userID string) {
+	if userID == "" {
+		return
+	}
+	now := time.Now()
+	revokedUsers.Store(userID, now)
+	// Lazy opportunistic cleanup for stale entries
+	revokedUsers.Range(func(k, v any) bool {
+		if ts, ok := v.(time.Time); ok && now.Sub(ts) > revokedUserTTL {
+			revokedUsers.Delete(k)
+		}
+		return true
+	})
+}
+
+// IsUserTokenRevoked checks whether a token issued at issuedAt belongs to a deleted account.
+func IsUserTokenRevoked(userID string, issuedAt time.Time) bool {
+	if userID == "" {
+		return false
+	}
+	v, ok := revokedUsers.Load(userID)
+	if !ok {
+		return false
+	}
+	revokedAt, ok := v.(time.Time)
+	if !ok {
+		return false
+	}
+	if time.Since(revokedAt) > revokedUserTTL {
+		revokedUsers.Delete(userID)
+		return false
+	}
+	if issuedAt.IsZero() {
+		return true
+	}
+	return !issuedAt.After(revokedAt)
+}
 
 // APIKeyAuth creates a middleware that validates the X-API-Key header or api_key query parameter.
 func APIKeyAuth(expectedKey string) func(http.Handler) http.Handler {
@@ -58,6 +104,15 @@ func JWTAuth(secret string, jwtOpts ...jwt.ParserOption) func(http.Handler) http
 			claims, err := auth.ValidateToken(tokenString, secret, jwtOpts...)
 			if err != nil {
 				response.Error(w, "Invalid or expired token", http.StatusUnauthorized)
+				return
+			}
+
+			var issuedAt time.Time
+			if claims.IssuedAt != nil {
+				issuedAt = claims.IssuedAt.Time
+			}
+			if IsUserTokenRevoked(claims.ID, issuedAt) {
+				response.Error(w, "Account has been deleted", http.StatusUnauthorized)
 				return
 			}
 

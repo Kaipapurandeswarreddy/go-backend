@@ -69,7 +69,7 @@ const rideSelect = `SELECT id::text, user_id::text, driver_id::text, amb_type_id
 func scanRide(row pgx.Row) (*Ride, error) {
 	var (
 		id                     string
-		userID                 string
+		userIDNS               sql.NullString
 		driverIDNS             sql.NullString
 		ambTypeIDNS            sql.NullString
 		hospitalIDNS           sql.NullString
@@ -115,7 +115,7 @@ func scanRide(row pgx.Row) (*Ride, error) {
 
 	err := row.Scan(
 		&id,
-		&userID,
+		&userIDNS,
 		&driverIDNS,
 		&ambTypeIDNS,
 		&hospitalIDNS,
@@ -164,7 +164,7 @@ func scanRide(row pgx.Row) (*Ride, error) {
 
 	r := &Ride{
 		ID:                id,
-		UserID:            userID,
+		UserID:            userIDNS.String,
 		Status:            RideStatus(status),
 		PickupAddress:     pickupAddress,
 		PickupH3Cell:      pickupH3Cell,
@@ -338,7 +338,7 @@ func scanRides(rows pgx.Rows) ([]*Ride, error) {
 		// so we manually scan here with same variables.
 		var (
 			id                     string
-			userID                 string
+			userIDNS               sql.NullString
 			driverIDNS             sql.NullString
 			ambTypeIDNS            sql.NullString
 			hospitalIDNS           sql.NullString
@@ -383,7 +383,7 @@ func scanRides(rows pgx.Rows) ([]*Ride, error) {
 		)
 		err := rows.Scan(
 			&id,
-			&userID,
+			&userIDNS,
 			&driverIDNS,
 			&ambTypeIDNS,
 			&hospitalIDNS,
@@ -431,7 +431,7 @@ func scanRides(rows pgx.Rows) ([]*Ride, error) {
 		}
 		r := &Ride{
 			ID:                id,
-			UserID:            userID,
+			UserID:            userIDNS.String,
 			Status:            RideStatus(status),
 			PickupAddress:     pickupAddress,
 			PickupH3Cell:      pickupH3Cell,
