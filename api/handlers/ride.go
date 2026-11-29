@@ -1051,6 +1051,9 @@ func (h *RideHandler) HandleCancel(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, "Failed to cancel ride: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	if h.Dispatcher.OfferStore != nil {
+		_ = h.Dispatcher.OfferStore.CloseRideOffers(r.Context(), rideID, "WITHDRAWN")
+	}
 	h.EventBus.PublishEvent(eventbus.ChannelRideCancelled, eventbus.RideCancelledPayload{
 		RideID: rideID,
 		Reason: cancelReason,
