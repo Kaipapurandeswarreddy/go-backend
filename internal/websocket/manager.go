@@ -278,16 +278,18 @@ func (m *Manager) Run() {
 			// login replaces the previous session. A client that merely
 			// reconnects is NOT kicked — only an authoritative login event is.
 			m.mu.Lock()
-			for oldClient := range m.clients[target.Role][target.ID] {
-				select {
-				case oldClient.Send <- []byte(`{"type":"SESSION_REPLACED"}`):
-				default:
+			if m.clients[target.Role] != nil {
+				for oldClient := range m.clients[target.Role][target.ID] {
+					select {
+					case oldClient.Send <- []byte(`{"type":"SESSION_REPLACED"}`):
+					default:
+					}
+					close(oldClient.Send)
+					oldClient.Conn.Close()
+					metrics.ActiveConnections.Dec()
 				}
-				close(oldClient.Send)
-				oldClient.Conn.Close()
-				metrics.ActiveConnections.Dec()
+				delete(m.clients[target.Role], target.ID)
 			}
-			m.clients[target.Role][target.ID] = make(map[*Client]bool)
 			m.mu.Unlock()
 			logger.Log.Info().Str("role", target.Role).Str("id", target.ID).Msg("Sessions replaced: kicked live connections")
 

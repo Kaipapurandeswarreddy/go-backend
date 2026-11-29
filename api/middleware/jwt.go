@@ -9,6 +9,7 @@ import (
 
 	"ambigo-backend/api/response"
 	"ambigo-backend/internal/auth"
+	"ambigo-backend/internal/logger"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -160,6 +161,7 @@ func RequireAnyRole(allowedRoles []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		role, ok := r.Context().Value(UserRoleKey).(string)
 		if !ok {
+			logger.Log.Warn().Str("path", r.URL.Path).Strs("allowed_roles", allowedRoles).Msg("Forbidden: missing JWT role")
 			response.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
 			return
 		}
@@ -169,6 +171,7 @@ func RequireAnyRole(allowedRoles []string, next http.Handler) http.Handler {
 				return
 			}
 		}
+		logger.Log.Warn().Str("path", r.URL.Path).Str("jwt_role", role).Strs("allowed_roles", allowedRoles).Msg("Forbidden: JWT role not allowed")
 		response.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
 	})
 }
@@ -178,6 +181,7 @@ func RequireRole(requiredRole string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		role, ok := r.Context().Value(UserRoleKey).(string)
 		if !ok || role != requiredRole {
+			logger.Log.Warn().Str("path", r.URL.Path).Str("jwt_role", role).Str("required_role", requiredRole).Msg("Forbidden: JWT role mismatch")
 			response.Error(w, "Forbidden: insufficient permissions", http.StatusForbidden)
 			return
 		}
