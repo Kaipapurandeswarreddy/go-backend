@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -532,6 +533,12 @@ func (h *AdminHandler) HandleAddDriver(w http.ResponseWriter, r *http.Request) {
 
 	var driver auth.Driver
 	if err := json.NewDecoder(r.Body).Decode(&driver); err != nil {
+		logger.Log.Warn().Err(err).Str("path", r.URL.Path).Str("request_id", reqID).Msg("Driver payload decode error")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		response.Error(w, "Invalid payload", http.StatusBadRequest)
 		return
 	}
@@ -878,6 +885,12 @@ func (h *AdminHandler) HandleAcceptDriver(w http.ResponseWriter, r *http.Request
 
 	var driver auth.Driver
 	if err := json.NewDecoder(r.Body).Decode(&driver); err != nil {
+		logger.Log.Warn().Err(err).Str("path", r.URL.Path).Str("request_id", reqID).Msg("Driver payload decode error")
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			response.Error(w, "Payload too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		response.Error(w, "Invalid payload", http.StatusBadRequest)
 		return
 	}
