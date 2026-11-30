@@ -23,6 +23,7 @@ import (
 	"ambigo-backend/internal/adminstats"
 	"ambigo-backend/internal/analytics"
 	"ambigo-backend/internal/auth"
+	"ambigo-backend/internal/calling"
 	"ambigo-backend/internal/dispatch"
 	"ambigo-backend/internal/eta"
 	"ambigo-backend/internal/eventbus"
@@ -267,6 +268,33 @@ func main() {
 	mdAmbulanceHandler := handlers.NewMDAmbulanceHandler(adminStore, authStore, eventBus)
 	accountDeleteHandler := handlers.NewAccountDeleteHandler(authStore, adminStore, hospitalStore, rideStore, paymentStore, walletStore, locationStore, storageService, eventBus)
 
+	callingStore := calling.NewStore(pool)
+	livekitClient := calling.NewLiveKitClient(appConfig.LiveKitURL, appConfig.LiveKitAPIKey, appConfig.LiveKitAPISecret)
+	sharedHandler.VoIPCallingEnabled = livekitClient.Enabled()
+	apnsVoIPClient := calling.NewAPNsVoIPClient(appConfig.APNsVoIPKeyID, appConfig.APNsTeamID, appConfig.APNsVoIPKeyPath)
+	callingService := calling.NewService(
+		callingStore,
+		livekitClient,
+		apnsVoIPClient,
+		fcmClient,
+		eventBus,
+		rideStore,
+		authStore,
+		hospitalStore,
+		adminStore,
+		cloudshopeService,
+		nil,
+		calling.ServiceConfig{
+			RingTimeout:         time.Duration(appConfig.CallRingTimeoutSec) * time.Second,
+			PostRideGrace:       time.Duration(appConfig.CallPostRideGraceSec) * time.Second,
+			PSTNFallbackTimeout: time.Duration(appConfig.CallPSTNFallbackTimeoutSec) * time.Second,
+			TokenTTL:            15 * time.Minute,
+		},
+	)
+	callingService.SubscribeToRideEvents(eventBus)
+	callingHandler := handlers.NewCallingHandler(callingService)
+	accountDeleteHandler.CallStore = callingStore
+
 	// Subscribe EventBus Subscribers
 	websocket.NewWSNotifier(wsManager).SubscribeTo(eventBus)
 	fcmNotifier := eventbus.NewFCMNotifier(fcmClient, authStore)
@@ -335,10 +363,12 @@ func main() {
 		LocStore:        locationStore,
 		WSManager:       wsManager,
 		DeclineHandler:  dispatcher,
+		CallHandler:     callingHandler,
 	})
 	if err != nil {
 		log.Fatal().Err(err).Msg("Failed to start Centrifuge hub")
 	}
+	callingService.SetPresenceChecker(realtimeHub)
 	if len(sessionSeed) > 0 {
 		realtimeHub.SeedCurrentSessions(sessionSeed)
 	}
@@ -468,6 +498,18 @@ func main() {
 
 	// Shared Endpoints
 	mux.Handle("POST /api/v2/shared/call/mask", jwtAuth(http.HandlerFunc(sharedHandler.HandleCallMask)))
+	mux.Handle("POST /api/v2/devices/push-tokens", jwtAuth(http.HandlerFunc(callingHandler.HandleRegisterPushTokens)))
+	mux.Handle("POST /api/v2/calls/initiate", jwtAuth(http.HandlerFunc(callingHandler.HandleInitiateCall)))
+	mux.Handle("POST /api/v2/calls/{id}/ringing", jwtAuth(http.HandlerFunc(callingHandler.HandleMarkRinging)))
+	mux.Handle("POST /api/v2/calls/{id}/accept", jwtAuth(http.HandlerFunc(callingHandler.HandleAcceptCall)))
+	mux.Handle("POST /api/v2/calls/{id}/token", jwtAuth(http.HandlerFunc(callingHandler.HandleFreshToken)))
+	mux.Handle("POST /api/v2/calls/{id}/decline", jwtAuth(http.HandlerFunc(callingHandler.HandleDeclineCall)))
+	mux.Handle("POST /api/v2/calls/{id}/cancel", jwtAuth(http.HandlerFunc(callingHandler.HandleCancelCall)))
+	mux.Handle("POST /api/v2/calls/{id}/end", jwtAuth(http.HandlerFunc(callingHandler.HandleEndCall)))
+	mux.Handle("POST /api/v2/calls/{id}/fallback-pstn", jwtAuth(http.HandlerFunc(callingHandler.HandleFallbackPSTN)))
+	mux.Handle("GET /api/v2/calls/active", jwtAuth(http.HandlerFunc(callingHandler.HandleGetActiveCalls)))
+	mux.Handle("GET /api/v2/rides/{id}/calls", jwtAuth(http.HandlerFunc(callingHandler.HandleListRideCalls)))
+	mux.HandleFunc("POST /api/v2/webhooks/livekit", callingHandler.HandleLiveKitWebhook)
 	mux.Handle("POST /api/v2/shared/updates/ambulance_types/check", http.HandlerFunc(sharedHandler.HandleCheckAmbulanceUpdates))
 	mux.Handle("POST /api/v2/shared/ambulance/types/list", http.HandlerFunc(sharedHandler.HandleListAmbulanceTypes)) // Note: V1 POST without Auth for lists? Actually V1 doesn't have auth for /list.
 	mux.Handle("POST /api/v2/shared/config", http.HandlerFunc(sharedHandler.HandleGetAppConfig))
@@ -741,10 +783,23 @@ func main() {
 		}
 	}()
 
-	// Apply API key auth + global rate limiter to all routes except /metrics, /health, /ws, and /connection/websocket
+	// Call ring-timeout sweeper (marks unanswered INITIATED/RINGING calls MISSED after 30s)
+	go func() {
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			if err := callingService.SweepExpiredCalls(ctx); err != nil {
+				log.Error().Err(err).Msg("call ring sweep failed")
+			}
+			cancel()
+		}
+	}()
+
+	// Apply API key auth + global rate limiter to all routes except /metrics, /health, /ws, /connection/websocket, and signed webhooks
 	protected := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
-		if path == "/metrics" || path == "/api/v1/health" || path == "/ws" || path == "/connection/websocket" || path == "/api/v2/payment/webhook/razorpay" || path == "/api/v2/payout/webhook/zwitch" || path == "/payment/driver/complete-pending-transaction" || path == "/payment/driver/verify-account-details" {
+		if path == "/metrics" || path == "/api/v1/health" || path == "/ws" || path == "/connection/websocket" || path == "/api/v2/payment/webhook/razorpay" || path == "/api/v2/payout/webhook/zwitch" || path == "/api/v2/webhooks/livekit" || path == "/payment/driver/complete-pending-transaction" || path == "/payment/driver/verify-account-details" {
 			mux.ServeHTTP(w, r)
 			return
 		}

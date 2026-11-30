@@ -91,6 +91,17 @@ type AppConfig struct {
 	DispatchRadiusKm        float64
 	DispatchOfferTimeoutSec int
 	DriverPresenceTTLSec    int
+
+	// LiveKit + Calling (VoIP)
+	LiveKitURL                  string
+	LiveKitAPIKey               string
+	LiveKitAPISecret            string
+	APNsVoIPKeyID               string
+	APNsTeamID                  string
+	APNsVoIPKeyPath             string
+	CallRingTimeoutSec          int
+	CallPostRideGraceSec        int
+	CallPSTNFallbackTimeoutSec  int
 }
 
 // LoadConfig reads configuration from environment variables
@@ -177,6 +188,16 @@ func LoadConfig() *AppConfig {
 		DispatchRadiusKm:        envFloatOrDefault("DISPATCH_RADIUS_KM", 10.0),
 		DispatchOfferTimeoutSec: envIntOrDefault("DISPATCH_OFFER_TIMEOUT_SEC", 120),
 		DriverPresenceTTLSec:    envIntOrDefault("DRIVER_PRESENCE_TTL_SEC", 40),
+
+		LiveKitURL:                 os.Getenv("LIVEKIT_URL"),
+		LiveKitAPIKey:              os.Getenv("LIVEKIT_API_KEY"),
+		LiveKitAPISecret:           os.Getenv("LIVEKIT_API_SECRET"),
+		APNsVoIPKeyID:              os.Getenv("APNS_VOIP_KEY_ID"),
+		APNsTeamID:                 envOrDefault("APNS_TEAM_ID", "R3K2MH8LUQ"),
+		APNsVoIPKeyPath:            os.Getenv("APNS_VOIP_KEY_PATH"),
+		CallRingTimeoutSec:         envIntOrDefault("CALL_RING_TIMEOUT_SEC", 30),
+		CallPostRideGraceSec:       envIntOrDefault("CALL_POST_RIDE_GRACE_SEC", 900),
+		CallPSTNFallbackTimeoutSec: envIntOrDefault("CALL_PSTN_FALLBACK_TIMEOUT_SEC", 8),
 	}
 
 	if cfg.JWTSecret == "" {

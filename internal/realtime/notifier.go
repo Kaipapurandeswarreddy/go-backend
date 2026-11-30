@@ -43,6 +43,8 @@ func (n *CentrifugeNotifier) SubscribeTo(bus *eventbus.InMemoryBus) {
 	bus.Subscribe(eventbus.ChannelAuthLoggedOut, n.handleLoggedOut)
 	bus.Subscribe(eventbus.ChannelSafetyStoppedWarn, n.handleSafetyStoppedWarn)
 	bus.Subscribe(eventbus.ChannelSafetyStoppedAlarm, n.handleSafetyStoppedAlarm)
+	bus.Subscribe(eventbus.ChannelCallInvited, n.handleCallSignal)
+	bus.Subscribe(eventbus.ChannelCallStateChanged, n.handleCallSignal)
 }
 
 func (n *CentrifugeNotifier) handleSessionReplaced(payload []byte) {
@@ -241,4 +243,38 @@ func (n *CentrifugeNotifier) handleSafetyStoppedAlarm(payload []byte) {
 	}
 	n.hub.PublishToRide(p.RideID, websocket.EventSOSAlert, msg)
 	n.hub.PublishToDriver(p.DriverID, websocket.EventSOSAlert, msg)
+}
+
+func (n *CentrifugeNotifier) handleCallSignal(payload []byte) {
+	var p eventbus.CallSignalPayload
+	if err := json.Unmarshal(payload, &p); err != nil {
+		logger.Log.Error().Err(err).Msg("Centrifuge call signal unmarshal error")
+		return
+	}
+	msgType := websocket.CallSignalEventType(p.Status, p.EndReason)
+	if msgType == "" {
+		return
+	}
+	publishEntity := func(role, id string) {
+		switch role {
+		case "user", "attendant":
+			n.hub.PublishToUser(id, msgType, p)
+		case "driver", "unvrf_driver":
+			n.hub.PublishToDriver(id, msgType, p)
+		case "admin":
+			n.hub.PublishToAdmin("safety", msgType, p)
+		}
+	}
+	publishEntity(p.InitiatorRole, p.InitiatorID)
+	if p.CalleeID != "" {
+		publishEntity(p.CalleeRole, p.CalleeID)
+	} else if p.CalleeRole == "admin" {
+		n.hub.PublishToAdmin("safety", msgType, p)
+	}
+	if p.HospitalID != "" && p.CallType == "TRIAGE_VIDEO" {
+		n.hub.PublishToHospital(p.HospitalID, msgType, p)
+	}
+	if p.RideID != "" {
+		n.hub.PublishToRide(p.RideID, msgType, p)
+	}
 }
