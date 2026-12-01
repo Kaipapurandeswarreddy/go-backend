@@ -273,6 +273,12 @@ func (h *Hub) registerHandlers() {
 			if cid == client.ID() {
 				continue
 			}
+			if info.Role == "admin" {
+				if info.SessionID != "" && existing.SessionID == info.SessionID {
+					evictIDs = append(evictIDs, cid)
+				}
+				continue
+			}
 			if info.SessionID == "" || existing.SessionID == info.SessionID || existing.SessionID == "" {
 				evictIDs = append(evictIDs, cid)
 			}
@@ -474,7 +480,11 @@ func (h *Hub) Publish(channel, msgType string, payload any) error {
 	}
 
 	histSize, histTTL := historyPolicy(channel)
-	_, err = h.node.Publish(channel, envelope, centrifuge.WithHistory(histSize, histTTL))
+	if histSize > 0 && histTTL > 0 {
+		_, err = h.node.Publish(channel, envelope, centrifuge.WithHistory(histSize, histTTL))
+	} else {
+		_, err = h.node.Publish(channel, envelope)
+	}
 	if err != nil {
 		h.metrics.PublishErrorsTotal.Add(1)
 		logger.Log.Error().Err(err).Str("channel", channel).Str("msg_type", msgType).Msg("Centrifuge publish failed")
@@ -515,6 +525,8 @@ func (h *Hub) PublishToAdmin(channelSuffix, msgType string, payload any) {
 
 func historyPolicy(channel string) (int, time.Duration) {
 	switch {
+	case channel == "admin:fleet":
+		return 0, 0
 	case strings.HasPrefix(channel, "ride:"):
 		return defaultHistorySize, rideHistoryTTL
 	case strings.HasPrefix(channel, "admin:"):

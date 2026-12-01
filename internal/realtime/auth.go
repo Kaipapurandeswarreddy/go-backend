@@ -177,7 +177,7 @@ func authorizeChannel(
 		}
 		return centrifuge.ErrorPermissionDenied
 
-	case channel == "admin:activity" || channel == "admin:fleet" || channel == "admin:safety":
+	case channel == "admin:activity" || channel == "admin:fleet" || channel == "admin:safety" || channel == "admin:approvals":
 		if info.Role == "admin" {
 			return nil
 		}
