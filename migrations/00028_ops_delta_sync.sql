@@ -14,6 +14,7 @@ SET updated_at = GREATEST(
     COALESCE(cancelled_at, created_at)
 );
 
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION set_rides_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -21,6 +22,7 @@ BEGIN
     RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;
+-- +goose StatementEnd
 
 DROP TRIGGER IF EXISTS trg_rides_updated_at ON rides;
 CREATE TRIGGER trg_rides_updated_at
