@@ -851,6 +851,53 @@ func (s *Store) FindDriverByID(ctx context.Context, id string) (*Driver, error) 
 	return d, nil
 }
 
+// EntityContact holds minimal display identity for admin ride enrichment.
+type EntityContact struct {
+	Name   string
+	Mobile string
+}
+
+func (s *Store) findContactsByIDs(ctx context.Context, table string, idList []string) (map[string]EntityContact, error) {
+	valid := make([]string, 0, len(idList))
+	seen := make(map[string]struct{}, len(idList))
+	for _, id := range idList {
+		if ids.IsValid(id) {
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				valid = append(valid, id)
+			}
+		}
+	}
+	out := make(map[string]EntityContact, len(valid))
+	if len(valid) == 0 {
+		return out, nil
+	}
+	q := fmt.Sprintf(`SELECT id::text, COALESCE(name, ''), COALESCE(mobile, '') FROM %s WHERE id = ANY($1::uuid[])`, table)
+	rows, err := s.pool.Query(ctx, q, valid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, mobile string
+		if err := rows.Scan(&id, &name, &mobile); err != nil {
+			return nil, err
+		}
+		out[id] = EntityContact{Name: name, Mobile: mobile}
+	}
+	return out, rows.Err()
+}
+
+// FindUserContactsByIDs batch-fetches name and mobile for multiple users in 1 query.
+func (s *Store) FindUserContactsByIDs(ctx context.Context, idList []string) (map[string]EntityContact, error) {
+	return s.findContactsByIDs(ctx, "users", idList)
+}
+
+// FindDriverContactsByIDs batch-fetches name and mobile for multiple drivers in 1 query.
+func (s *Store) FindDriverContactsByIDs(ctx context.Context, idList []string) (map[string]EntityContact, error) {
+	return s.findContactsByIDs(ctx, "drivers", idList)
+}
+
 func (s *Store) GetDriverFCMToken(ctx context.Context, driverID string) (*string, error) {
 	if !ids.IsValid(driverID) {
 		return nil, fmt.Errorf("invalid id: %s", driverID)

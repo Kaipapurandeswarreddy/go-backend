@@ -45,6 +45,26 @@ func (n *CentrifugeNotifier) SubscribeTo(bus *eventbus.InMemoryBus) {
 	bus.Subscribe(eventbus.ChannelSafetyStoppedAlarm, n.handleSafetyStoppedAlarm)
 	bus.Subscribe(eventbus.ChannelCallInvited, n.handleCallSignal)
 	bus.Subscribe(eventbus.ChannelCallStateChanged, n.handleCallSignal)
+
+	activityChannels := []string{
+		eventbus.ChannelRideRequested, eventbus.ChannelRideAccepted,
+		eventbus.ChannelRideArrived, eventbus.ChannelRideStarted,
+		eventbus.ChannelRideCompleted, eventbus.ChannelRideCancelled,
+		eventbus.ChannelRideDestinationChanged, eventbus.ChannelRideConditionUpdated,
+		eventbus.ChannelSafetyStoppedWarn, eventbus.ChannelSafetyStoppedAlarm,
+	}
+	for _, channel := range activityChannels {
+		bus.Subscribe(channel, n.handleAdminActivity)
+	}
+
+	approvalChannels := []string{
+		eventbus.ChannelAuthDriverCreated,
+		eventbus.ChannelAuthDriverApproved,
+		eventbus.ChannelAdminDriverRejected,
+	}
+	for _, channel := range approvalChannels {
+		bus.Subscribe(channel, n.handleApprovalQueueUpdated)
+	}
 }
 
 func (n *CentrifugeNotifier) handleSessionReplaced(payload []byte) {
@@ -112,6 +132,7 @@ func (n *CentrifugeNotifier) handleRideAccepted(payload []byte) {
 		logger.Log.Error().Err(err).Str("channel", "ride:accepted").Msg("Centrifuge unmarshal error")
 		return
 	}
+	n.broadcastFleetStatus(p.DriverID)
 	msg := map[string]string{
 		"ride_id":   p.RideID,
 		"driver_id": p.DriverID,
@@ -140,6 +161,7 @@ func (n *CentrifugeNotifier) handleRideCompleted(payload []byte) {
 		logger.Log.Error().Err(err).Str("channel", "ride:completed").Msg("Centrifuge unmarshal error")
 		return
 	}
+	n.broadcastFleetStatus(p.DriverID)
 	msg := map[string]interface{}{
 		"ride_id":          p.RideID,
 		"status":           "COMPLETED",
@@ -160,6 +182,9 @@ func (n *CentrifugeNotifier) handleRideCancelled(payload []byte) {
 	if err := json.Unmarshal(payload, &p); err != nil {
 		logger.Log.Error().Err(err).Str("channel", "ride:cancelled").Msg("Centrifuge unmarshal error")
 		return
+	}
+	if p.DriverID != "" {
+		n.broadcastFleetStatus(p.DriverID)
 	}
 	msg := map[string]interface{}{
 		"ride_id": p.RideID,
@@ -205,6 +230,71 @@ func (n *CentrifugeNotifier) handleDriverLocationUpdate(payload []byte) {
 			"lng": p.Lng,
 		})
 	}
+	adminUpdate := map[string]interface{}{
+		"driver_id":    p.DriverID,
+		"driver_name":  p.DriverName,
+		"lat":          p.Lat,
+		"lng":          p.Lng,
+		"ride_id":      p.RideID,
+		"status":       p.Status,
+		"vehicle_type": p.VehicleType,
+		"updated_at":   p.UpdatedAt,
+	}
+	if p.StoppedSince != "" {
+		adminUpdate["stopped_state"] = map[string]interface{}{
+			"ride_id":         p.RideID,
+			"driver_id":       p.DriverID,
+			"stopped_since":   p.StoppedSince,
+			"stopped_seconds": p.StoppedSeconds,
+			"stage":           p.StoppedStage,
+		}
+	}
+	n.hub.PublishToAdmin("fleet", websocket.EventFleetLocation, adminUpdate)
+}
+
+func (n *CentrifugeNotifier) broadcastFleetStatus(driverID string) {
+	if n.locStore == nil || driverID == "" {
+		return
+	}
+	if driver, ok := n.locStore.FleetDriver(driverID); ok {
+		n.hub.PublishToAdmin("fleet", websocket.EventFleetStatus, driver)
+	}
+}
+
+func (n *CentrifugeNotifier) handleAdminActivity(payload []byte) {
+	var event map[string]interface{}
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return
+	}
+	channel, _ := event["_channel"].(string)
+	eventType, _ := event["_event"].(string)
+	createdAt, _ := event["_ts"].(string)
+	delete(event, "_channel")
+	delete(event, "_event")
+	delete(event, "_ts")
+	delete(event, "_request_id")
+	delete(event, "request_id")
+	n.hub.PublishToAdmin("activity", websocket.EventAdminActivity, map[string]interface{}{
+		"event_type": eventType,
+		"channel":    channel,
+		"payload":    event,
+		"created_at": createdAt,
+	})
+}
+
+func (n *CentrifugeNotifier) handleApprovalQueueUpdated(payload []byte) {
+	var event map[string]interface{}
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return
+	}
+	channel, _ := event["_channel"].(string)
+	eventType, _ := event["_event"].(string)
+	createdAt, _ := event["_ts"].(string)
+	n.hub.PublishToAdmin("approvals", "APPROVAL_QUEUE_UPDATED", map[string]interface{}{
+		"event_type": eventType,
+		"channel":    channel,
+		"created_at": createdAt,
+	})
 }
 
 func (n *CentrifugeNotifier) handleSafetyStoppedWarn(payload []byte) {
@@ -243,6 +333,7 @@ func (n *CentrifugeNotifier) handleSafetyStoppedAlarm(payload []byte) {
 	}
 	n.hub.PublishToRide(p.RideID, websocket.EventSOSAlert, msg)
 	n.hub.PublishToDriver(p.DriverID, websocket.EventSOSAlert, msg)
+	n.hub.PublishToAdmin("safety", websocket.EventSOSAlert, msg)
 }
 
 func (n *CentrifugeNotifier) handleCallSignal(payload []byte) {

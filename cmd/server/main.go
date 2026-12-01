@@ -303,10 +303,15 @@ func main() {
 	eventbus.NewMetricsCollector().SubscribeTo(eventBus)
 	eventbus.NewCacheInvalidator(counterStore).SubscribeTo(eventBus)
 	eventbus.NewAuditLogger(auditStore).SubscribeTo(eventBus)
+	var realtimeHub *realtime.Hub
 	safety.NewAlertRecorder(safetyAlertStore, func() {
 		wsManager.BroadcastToRole("admin", websocket.EventSafetyAlertUpdated, map[string]bool{"refresh": true})
+		if realtimeHub != nil {
+			realtimeHub.PublishToAdmin("safety", websocket.EventSafetyAlertUpdated, map[string]bool{"refresh": true})
+		}
 	}).SubscribeTo(eventBus)
 	eventbus.NewAnalyticsTracker().SubscribeTo(eventBus)
+	adminStatsHandler.SubscribeTo(eventBus)
 
 	// Analytics shipper (Axiom today; BigQuery next) — enabled by a token.
 	// The Sink interface keeps provider swaps to one new file + config.
@@ -353,8 +358,8 @@ func main() {
 		return jwtAuth(middleware.RequireRole("admin", middleware.RequireAdminPermission(allowedRoles, next)))
 	}
 
-	// Embedded Centrifuge realtime hub for mobile clients (coexists with /ws portals)
-	realtimeHub, err := realtime.NewHub(realtime.HubConfig{
+	// Embedded Centrifuge realtime hub for mobile clients and ops console
+	realtimeHub, err = realtime.NewHub(realtime.HubConfig{
 		JWTSecret:       appConfig.JWTSecret,
 		JWTOpts:         jwtOpts,
 		ExpectedAPIKey:  appConfig.APIKey,
@@ -615,6 +620,7 @@ func main() {
 	mux.Handle("DELETE /api/v2/admin/regions/{id}", requireAdmin(http.HandlerFunc(regionHandler.HandleDeleteRegion)))
 	mux.Handle("POST /api/v2/admin/regions/prices", requireAdmin(http.HandlerFunc(regionHandler.HandleUpsertRegionPrice)))
 	mux.Handle("GET /api/v2/admin/regions/price", requireAdmin(http.HandlerFunc(regionHandler.HandleGetRegionPrice)))
+	mux.Handle("GET /api/v2/admin/regions/prices/all", requireAdmin(http.HandlerFunc(regionHandler.HandleGetRegionPricesAll)))
 	// Global surcharge settings (SOS % + night %)
 	mux.Handle("GET /api/v2/admin/pricing/settings", requireAdmin(http.HandlerFunc(regionHandler.HandleGetSurchargeSettings)))
 	mux.Handle("POST /api/v2/admin/pricing/settings", requireAdmin(http.HandlerFunc(regionHandler.HandleUpsertSurchargeSettings)))
@@ -653,6 +659,7 @@ func main() {
 	mux.Handle("POST /api/v2/admin/rides/list", requireAdmin(http.HandlerFunc(adminHandler.HandleListRides)))
 	mux.Handle("POST /api/v2/admin/rides/completed/list", requireAdmin(http.HandlerFunc(adminHandler.HandleListCompletedRides)))
 	mux.Handle("POST /api/v2/admin/rides/ongoing/list", requireAdmin(http.HandlerFunc(adminHandler.HandleListOngoingRides)))
+	mux.Handle("GET /api/v2/admin/rides/ongoing/count", requireAdmin(http.HandlerFunc(adminHandler.HandleCountOngoingRides)))
 	// Admin: Ambulance Type Update
 	mux.Handle("POST /api/v2/admin/ambulance/types/update", requireAdmin(http.HandlerFunc(adminHandler.HandleUpdateAmbulanceType)))
 	mux.Handle("POST /api/v2/admin/feedback/list", requireAdmin(http.HandlerFunc(feedbackHandler.HandleAdminListFeedback)))

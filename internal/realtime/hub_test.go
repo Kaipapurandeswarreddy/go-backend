@@ -402,3 +402,92 @@ func TestHub_AuthSessionEvictionRPCAndNotifier(t *testing.T) {
 	})
 	expectDisconnectClose(t, cStale, int(DisconnectCodeSessionReplaced))
 }
+
+func TestHub_AdminMultiTabAndEventBusChannels(t *testing.T) {
+	locStore := location.NewMemoryStore()
+	hub, err := NewHub(HubConfig{
+		JWTSecret:      testSecret,
+		ExpectedAPIKey: testAPIKey,
+		LocStore:       locStore,
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer func() { _ = hub.Shutdown(context.Background()) }()
+
+	bus := eventbus.NewInMemoryBus()
+	NewCentrifugeNotifier(hub, locStore).SubscribeTo(bus)
+
+	ln := newPipeListener()
+	srv := &http.Server{Handler: hub.WebsocketHandler()}
+	go func() { _ = srv.Serve(ln) }()
+	defer func() { _ = srv.Close(); _ = ln.Close() }()
+
+	wsURL := "ws://pipe.local/connection/websocket?api_key=" + testAPIKey
+	dialer := websocket.Dialer{NetDialContext: ln.dialContext}
+	dial := func() *websocket.Conn {
+		c, _, dErr := dialer.Dial(wsURL, nil)
+		if dErr != nil {
+			t.Fatalf("dial ws: %v", dErr)
+		}
+		return c
+	}
+
+	adminTok := mintTestJWT(t, "admin-1", "admin", time.Now().Add(time.Hour))
+
+	// Connect Tab 1
+	tab1 := dial()
+	defer func() { _ = tab1.Close() }()
+	_ = tab1.WriteJSON(map[string]any{
+		"id":      1,
+		"connect": map[string]any{"token": adminTok, "data": map[string]any{"session_id": "tab-1"}},
+	})
+	if rep := readCentrifugeReply(t, tab1, 1); len(rep.Connect) == 0 {
+		t.Fatalf("expected tab1 connect ok, got %+v", rep)
+	}
+
+	// Connect Tab 2 with different session_id; tab1 MUST remain connected (no eviction)
+	tab2 := dial()
+	defer func() { _ = tab2.Close() }()
+	_ = tab2.WriteJSON(map[string]any{
+		"id":      1,
+		"connect": map[string]any{"token": adminTok, "data": map[string]any{"session_id": "tab-2"}},
+	})
+	if rep := readCentrifugeReply(t, tab2, 1); len(rep.Connect) == 0 {
+		t.Fatalf("expected tab2 connect ok, got %+v", rep)
+	}
+
+	// Subscribe tab1 to admin:activity, admin:approvals, admin:fleet, admin:safety, and ride:r-123
+	for idx, ch := range []string{"admin:activity", "admin:approvals", "admin:fleet", "admin:safety", "ride:r-123"} {
+		id := uint32(idx + 2)
+		_ = tab1.WriteJSON(map[string]any{
+			"id":        id,
+			"subscribe": map[string]any{"channel": ch},
+		})
+		if sub := readCentrifugeReply(t, tab1, id); sub.Error != nil {
+			t.Fatalf("subscribe %s failed: %+v", ch, sub.Error)
+		}
+	}
+
+	// Verify admin:fleet uses zero-history policy
+	if sz, ttl := historyPolicy("admin:fleet"); sz != 0 || ttl != 0 {
+		t.Fatalf("expected zero history policy for admin:fleet, got (%d, %v)", sz, ttl)
+	}
+
+	// Publish ride requested -> arrives on admin:activity as ADMIN_ACTIVITY
+	_ = bus.PublishEvent(eventbus.ChannelRideRequested, eventbus.RideRequestedPayload{
+		RideID: "r-123",
+		UserID: "u-1",
+	})
+	push := readCentrifugeReply(t, tab1, 0)
+	if push.Push == nil || push.Push.Channel != "admin:activity" || !strings.Contains(string(push.Push.Pub.Data), `"ADMIN_ACTIVITY"`) {
+		t.Fatalf("expected ADMIN_ACTIVITY on admin:activity, got %+v", push)
+	}
+
+	// Publish driver approval -> arrives on admin:approvals as APPROVAL_QUEUE_UPDATED
+	_ = bus.PublishEvent(eventbus.ChannelAuthDriverApproved, map[string]string{"driver_id": "d-1"})
+	push2 := readCentrifugeReply(t, tab1, 0)
+	if push2.Push == nil || push2.Push.Channel != "admin:approvals" || !strings.Contains(string(push2.Push.Pub.Data), `"APPROVAL_QUEUE_UPDATED"`) {
+		t.Fatalf("expected APPROVAL_QUEUE_UPDATED on admin:approvals, got %+v", push2)
+	}
+}
