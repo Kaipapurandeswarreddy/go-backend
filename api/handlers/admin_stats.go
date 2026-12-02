@@ -185,7 +185,7 @@ func (h *AdminStatsHandler) HandleFleetSnapshot(w http.ResponseWriter, r *http.R
 		Drivers           []location.DriverLocation `json:"drivers"`
 		GeneratedAt       time.Time                 `json:"generated_at"`
 		StaleAfterSeconds int                       `json:"stale_after_seconds"`
-	}{h.LocationStore.FleetSnapshot(), at, 15})
+	}{h.LocationStore.FleetSnapshot(), at, int(location.DefaultPresenceTTL.Seconds())})
 }
 
 func (h *AdminStatsHandler) HandleActivity(w http.ResponseWriter, r *http.Request) {
