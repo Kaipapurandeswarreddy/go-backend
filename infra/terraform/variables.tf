@@ -16,8 +16,8 @@ variable "region" {
   default     = "asia-south1"
 }
 
-variable "cloud_run_service_account" {
-  description = "Service account email attached to the Cloud Run service."
+variable "compute_service_account" {
+  description = "Service account email attached to GCE VMs and Cloud Build deploys."
   type        = string
   default     = "559193701066-compute@developer.gserviceaccount.com"
 }

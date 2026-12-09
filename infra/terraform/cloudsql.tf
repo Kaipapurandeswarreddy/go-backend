@@ -57,13 +57,6 @@ resource "google_sql_database_instance" "ambigo" {
       enable_private_path_for_google_cloud_services = false
       private_network                               = "projects/${var.project_id}/global/networks/default"
       server_ca_mode                                = "GOOGLE_MANAGED_CAS_CA"
-
-      # Matches existing imported state (ipv4_enabled is false, so public IP is
-      # disabled; remove this legacy authorized_networks entry when ready).
-      authorized_networks {
-        name  = "all"
-        value = "0.0.0.0/0"
-      }
     }
 
     location_preference {

@@ -46,7 +46,7 @@ resource "google_compute_instance" "instance_20260718_181032" {
   }
 
   service_account {
-    email = var.cloud_run_service_account
+    email = var.compute_service_account
     scopes = [
       "https://www.googleapis.com/auth/devstorage.read_only",
       "https://www.googleapis.com/auth/logging.write",
@@ -119,7 +119,7 @@ resource "google_compute_instance" "ubuntu_server_3" {
   }
 
   service_account {
-    email = var.cloud_run_service_account
+    email = var.compute_service_account
     scopes = [
       "https://www.googleapis.com/auth/devstorage.read_only",
       "https://www.googleapis.com/auth/logging.write",

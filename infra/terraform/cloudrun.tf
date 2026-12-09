@@ -17,7 +17,7 @@ resource "google_cloud_run_v2_service" "ambigo_server" {
   launch_stage = "GA"
 
   template {
-    service_account                  = var.cloud_run_service_account
+    service_account                  = google_service_account.ambigo_server_runtime.email
     timeout                          = "3600s"
     max_instance_request_concurrency = 80
 
@@ -101,6 +101,15 @@ resource "google_cloud_run_v2_service" "ambigo_server" {
     percent = 100
     type    = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
   }
+
+  depends_on = [
+    google_project_iam_member.ambigo_server_cloudsql_client,
+    google_project_iam_member.ambigo_server_log_writer,
+    google_project_iam_member.ambigo_server_metric_writer,
+    google_storage_bucket_iam_member.ambigo_server_docs_object_admin,
+    google_secret_manager_secret_iam_member.ambigo_server_firebase_secret,
+    google_service_account_iam_member.cloudbuild_act_as_runtime,
+  ]
 
   lifecycle {
     ignore_changes = [
