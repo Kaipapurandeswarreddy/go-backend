@@ -20,3 +20,13 @@ Thumbs.db
 
 # Go
 vendor/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+override.tf
+override.tf.json

@@ -13,14 +13,19 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// clientIP extracts the real client IP, respecting X-Forwarded-For / X-Real-IP
-// set by Render / Cloud Run / nginx. Falls back to RemoteAddr host.
+const maxLimiterEntries = 100000
+
+// clientIP extracts the real client IP, using the rightmost X-Forwarded-For entry
+// appended by the trusted edge proxy (Cloud Run / Render / nginx) so attackers
+// cannot spoof leftmost X-Forwarded-For headers. Falls back to X-Real-IP, then RemoteAddr.
 func clientIP(r *http.Request) string {
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if idx := strings.Index(xff, ","); idx != -1 {
-			return strings.TrimSpace(xff[:idx])
+		parts := strings.Split(xff, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			if ip := strings.TrimSpace(parts[i]); ip != "" {
+				return ip
+			}
 		}
-		return strings.TrimSpace(xff)
 	}
 	if xri := r.Header.Get("X-Real-IP"); xri != "" {
 		return strings.TrimSpace(xri)
@@ -31,6 +36,28 @@ func clientIP(r *http.Request) string {
 	}
 	host = strings.Trim(host, "[]")
 	return host
+}
+
+func evictExcessClients(clients map[string]*clientLimiter, maxEntries int) {
+	if len(clients) <= maxEntries {
+		return
+	}
+	for k, c := range clients {
+		if time.Since(c.lastSeen) > 10*time.Minute {
+			delete(clients, k)
+		}
+	}
+	if len(clients) <= maxEntries {
+		return
+	}
+	n := len(clients) - maxEntries + maxEntries/10
+	for k := range clients {
+		delete(clients, k)
+		n--
+		if n <= 0 {
+			break
+		}
+	}
 }
 
 type clientLimiter struct {
@@ -67,6 +94,7 @@ func (l *ipLimiter) cleanupLoop() {
 				delete(l.clients, ip)
 			}
 		}
+		evictExcessClients(l.clients, maxLimiterEntries)
 		l.mu.Unlock()
 	}
 }
@@ -76,6 +104,9 @@ func (l *ipLimiter) getLimiter(ip string) *rate.Limiter {
 	defer l.mu.Unlock()
 	c, exists := l.clients[ip]
 	if !exists {
+		if len(l.clients) >= maxLimiterEntries {
+			evictExcessClients(l.clients, maxLimiterEntries-1)
+		}
 		c = &clientLimiter{
 			limiter: rate.NewLimiter(l.rate, l.burst),
 		}
@@ -126,18 +157,7 @@ func (l *MobileRateLimiter) cleanupLoop() {
 				delete(l.clients, mobile)
 			}
 		}
-		// Cap at 100k entries to prevent OOM under brute-force
-		if len(l.clients) > 100000 {
-			// Evict oldest 10% (approx) — simple random eviction
-			n := len(l.clients) / 10
-			for mobile := range l.clients {
-				delete(l.clients, mobile)
-				n--
-				if n <= 0 {
-					break
-				}
-			}
-		}
+		evictExcessClients(l.clients, maxLimiterEntries)
 		l.mu.Unlock()
 	}
 }
@@ -147,6 +167,9 @@ func (l *MobileRateLimiter) getLimiter(mobile string) *rate.Limiter {
 	defer l.mu.Unlock()
 	c, exists := l.clients[mobile]
 	if !exists {
+		if len(l.clients) >= maxLimiterEntries {
+			evictExcessClients(l.clients, maxLimiterEntries-1)
+		}
 		c = &clientLimiter{
 			limiter: rate.NewLimiter(l.rate, l.burst),
 		}

@@ -59,11 +59,6 @@ type AppConfig struct {
 	ReviewOTPNumbers map[string]bool
 	ReviewOTPCode    string
 
-	// Cloudshope (Call Masking)
-	CloudshopeToken      string
-	CloudshopeNumber     string
-	CloudshopeAPIBaseURL string
-
 	// Google APIs
 	GoogleRoutesAPIURL     string
 	GooglePlacesAPIURL     string
@@ -150,10 +145,6 @@ func LoadConfig() *AppConfig {
 		BankVerificationBypass: os.Getenv("BANK_VERIFICATION_BYPASS") == "true",
 		ReviewOTPNumbers:       parseReviewNumbers(os.Getenv("APP_REVIEW_OTP_NUMBERS")),
 		ReviewOTPCode:          envOrDefault("APP_REVIEW_OTP_CODE", "123456"),
-
-		CloudshopeToken:      os.Getenv("CLOUDSHOPE_TOKEN"),
-		CloudshopeNumber:     os.Getenv("CLOUDSHOPE_NUMBER"),
-		CloudshopeAPIBaseURL: envOrDefault("CLOUDSHOPE_API_BASE_URL", "https://apiv2.cloudshope.com/api/outboundCall"),
 
 		GoogleRoutesAPIURL:    envOrDefault("GOOGLE_ROUTES_API_URL", "https://routes.googleapis.com/directions/v2:computeRoutes"),
 		GooglePlacesAPIURL:    envOrDefault("GOOGLE_PLACES_API_URL", "https://places.googleapis.com/v1/places:searchNearby"),
