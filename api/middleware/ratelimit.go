@@ -15,10 +15,16 @@ import (
 
 const maxLimiterEntries = 100000
 
-// clientIP extracts the real client IP, using the rightmost X-Forwarded-For entry
-// appended by the trusted edge proxy (Cloud Run / Render / nginx) so attackers
-// cannot spoof leftmost X-Forwarded-For headers. Falls back to X-Real-IP, then RemoteAddr.
+// clientIP extracts the real client IP. When the request is verified as coming
+// through Cloudflare via OriginSecret middleware, CF-Connecting-IP is used.
+// Otherwise it uses the rightmost X-Forwarded-For entry appended by Cloud Run
+// so attackers cannot spoof CF-Connecting-IP or leftmost X-Forwarded-For headers.
 func clientIP(r *http.Request) string {
+	if IsOriginVerified(r.Context()) {
+		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+			return cfIP
+		}
+	}
 	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 		parts := strings.Split(xff, ",")
 		for i := len(parts) - 1; i >= 0; i-- {

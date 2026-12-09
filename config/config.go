@@ -68,6 +68,8 @@ type AppConfig struct {
 	GCSBucketName           string
 	Port                    string
 	AllowStaleRefreshChain  bool
+	OriginSecret            string
+	EnforceOriginSecret     bool
 
 	// Resend (email invites)
 	ResendAPIKey      string
@@ -154,6 +156,8 @@ func LoadConfig() *AppConfig {
 		GCSBucketName:           envOrDefault("GCS_BUCKET_NAME", "ambigo-driver-docs"),
 		Port:                    port,
 		AllowStaleRefreshChain:  os.Getenv("ALLOW_STALE_REFRESH_CHAIN") == "true",
+		OriginSecret:            os.Getenv("ORIGIN_SECRET"),
+		EnforceOriginSecret:     os.Getenv("ENFORCE_ORIGIN_SECRET") == "true",
 
 		ResendAPIKey:      os.Getenv("RESEND_API_KEY"),
 		ResendFromEmail:   envOrDefault("RESEND_FROM_EMAIL", "onboarding@resend.dev"),

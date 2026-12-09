@@ -717,10 +717,14 @@ func main() {
 	// Apply global rate limiter to all routes, and API key auth to all except
 	// /metrics, /health, /ws, /connection/websocket, and provider-signed webhooks.
 	protected := middleware.RateLimitMiddleware(globalRateLimiter, newOuterGate(mux, apiKeyAuth))
+	originGate := middleware.OriginSecret(appConfig.OriginSecret, appConfig.EnforceOriginSecret)
+	if appConfig.OriginSecret != "" || appConfig.EnforceOriginSecret {
+		log.Info().Bool("enforce", appConfig.EnforceOriginSecret).Msg("Origin secret middleware active")
+	}
 	// sql is used via stdlib.OpenDBFromPool for goose
 	server := &http.Server{
 		Addr:              ":" + appConfig.Port,
-		Handler:           middleware.CORS(middleware.RequestID(middleware.Metrics(middleware.BodyLimit(protected)))),
+		Handler:           middleware.RequestID(middleware.Metrics(originGate(middleware.CORS(middleware.BodyLimit(protected))))),
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		ReadHeaderTimeout: 5 * time.Second,
