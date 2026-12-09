@@ -122,3 +122,13 @@ resource "google_cloud_run_v2_service" "ambigo_server" {
     ]
   }
 }
+
+# Allow unauthenticated internet clients (mobile apps, portals, webhooks) to reach
+# Cloud Run; APIKeyAuth, JWTAuth, RBAC, and HMAC signatures enforce security inside Go.
+resource "google_cloud_run_v2_service_iam_member" "ambigo_server_public_invoker" {
+  name     = google_cloud_run_v2_service.ambigo_server.name
+  location = google_cloud_run_v2_service.ambigo_server.location
+  project  = google_cloud_run_v2_service.ambigo_server.project
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
