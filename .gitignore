@@ -5,7 +5,7 @@
 firebase-key.json
 
 # Compiled binaries
-server
+/server
 *.exe
 
 # IDE
