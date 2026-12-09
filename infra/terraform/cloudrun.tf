@@ -1,6 +1,9 @@
 # Live Cloud Run service for ambigo-backend.
 #
 # Notes:
+# - Public access is enabled via Cloud Run's `--no-invoker-iam-check` flag
+#   because the ambigo.in org policy blocks `allUsers` IAM bindings; APIKeyAuth,
+#   JWTAuth, RBAC, and HMAC signatures enforce security inside Go.
 # - Matches the manually tuned single-instance settings (min=1, max=1) required
 #   by in-memory LocationStore, WSManager, Centrifuge hub, and InMemoryBus.
 # - Container image, Cloud Build deployment labels, and container env vars are
@@ -121,14 +124,4 @@ resource "google_cloud_run_v2_service" "ambigo_server" {
       template[0].containers[0].env,
     ]
   }
-}
-
-# Allow unauthenticated internet clients (mobile apps, portals, webhooks) to reach
-# Cloud Run; APIKeyAuth, JWTAuth, RBAC, and HMAC signatures enforce security inside Go.
-resource "google_cloud_run_v2_service_iam_member" "ambigo_server_public_invoker" {
-  name     = google_cloud_run_v2_service.ambigo_server.name
-  location = google_cloud_run_v2_service.ambigo_server.location
-  project  = google_cloud_run_v2_service.ambigo_server.project
-  role     = "roles/run.invoker"
-  member   = "allUsers"
 }
