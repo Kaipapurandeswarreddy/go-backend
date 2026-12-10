@@ -27,9 +27,8 @@ const (
 	EventCallRinging      = "CALL_RINGING"
 	EventCallAccepted     = "CALL_ACCEPTED"
 	EventCallDeclined     = "CALL_DECLINED"
-	EventCallCancelled    = "CALL_CANCELLED"
-	EventCallEnded        = "CALL_ENDED"
-	EventCallFallbackPSTN = "CALL_FALLBACK_PSTN"
+	EventCallCancelled = "CALL_CANCELLED"
+	EventCallEnded     = "CALL_ENDED"
 )
 
 // BaseMessage is the generic envelope for all websocket communications
@@ -74,8 +73,6 @@ func CallSignalEventType(status, endReason string) string {
 		return EventCallEnded
 	case "MISSED", "FAILED":
 		return EventCallEnded
-	case "FALLBACK_PSTN":
-		return EventCallFallbackPSTN
 	default:
 		return ""
 	}

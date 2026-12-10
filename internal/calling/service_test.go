@@ -309,17 +309,6 @@ func (f *fakeAccounts) GetDriverFCMToken(_ context.Context, _ string) (*string, 
 	return nil, nil
 }
 
-type fakePSTN struct {
-	lastFrom string
-	lastTo   string
-}
-
-func (f *fakePSTN) InitiateCallMasking(from, to string) (string, error) {
-	f.lastFrom = from
-	f.lastTo = to
-	return "+918985138103", nil
-}
-
 func TestInitiateAcceptEndAndPrivacy(t *testing.T) {
 	userID := uuid.NewString()
 	driverID := uuid.NewString()
@@ -341,7 +330,7 @@ func TestInitiateAcceptEndAndPrivacy(t *testing.T) {
 		users:   map[string]*auth.User{userID: {ID: userID, Name: "Suresh Kumar", Mobile: "9999900001"}},
 		drivers: map[string]*auth.Driver{driverID: {ID: driverID, Name: "Ravi Teja", Mobile: "9999900002"}},
 	}
-	svc := NewService(store, lk, nil, nil, bus, rides, accts, nil, nil, nil, nil, ServiceConfig{})
+	svc := NewService(store, lk, nil, nil, bus, rides, accts, nil, nil, ServiceConfig{})
 
 	// 1. Initiate call from rider to driver
 	res, err := svc.InitiateCall(context.Background(), InitiateInput{
@@ -415,14 +404,13 @@ func TestInitiateAcceptEndAndPrivacy(t *testing.T) {
 	}
 }
 
-func TestPSTNFallbackAndWebhookIdempotency(t *testing.T) {
+func TestWebhookIdempotency(t *testing.T) {
 	userID := uuid.NewString()
 	driverID := uuid.NewString()
 	rideID := uuid.NewString()
 
 	store := newFakeCallStore()
 	lk := &fakeRoomController{enabled: true, url: "wss://ambigo-test.livekit.cloud"}
-	pstn := &fakePSTN{}
 	rides := &fakeRideLookup{rides: map[string]*ride.Ride{
 		rideID: {ID: rideID, UserID: userID, DriverID: &driverID, Status: ride.StatusInProgress},
 	}}
@@ -430,27 +418,9 @@ func TestPSTNFallbackAndWebhookIdempotency(t *testing.T) {
 		users:   map[string]*auth.User{userID: {ID: userID, Name: "Asha", Mobile: "8888800001"}},
 		drivers: map[string]*auth.Driver{driverID: {ID: driverID, Name: "Kiran", Mobile: "8888800002"}},
 	}
-	svc := NewService(store, lk, nil, nil, nil, rides, accts, nil, nil, pstn, nil, ServiceConfig{})
+	svc := NewService(store, lk, nil, nil, nil, rides, accts, nil, nil, ServiceConfig{})
 
-	res, err := svc.InitiateCall(context.Background(), InitiateInput{
-		CallType:      CallTypeRideVoice,
-		RideID:        rideID,
-		InitiatorRole: "user",
-		InitiatorID:   userID,
-	})
-	if err != nil {
-		t.Fatalf("InitiateCall error: %v", err)
-	}
-
-	cli, err := svc.FallbackToPSTN(context.Background(), res.CallID, "user", userID, "")
-	if err != nil {
-		t.Fatalf("FallbackToPSTN error: %v", err)
-	}
-	if cli != "+918985138103" || pstn.lastFrom != "8888800001" || pstn.lastTo != "8888800002" {
-		t.Fatalf("unexpected PSTN fallback invocation: cli=%q from=%q to=%q", cli, pstn.lastFrom, pstn.lastTo)
-	}
-
-	// Webhook room_finished idempotency test on second call
+	// Webhook room_finished idempotency test
 	res2, err := svc.InitiateCall(context.Background(), InitiateInput{
 		CallType:      CallTypeRideVoice,
 		RideID:        rideID,
@@ -528,7 +498,7 @@ func TestTriageAuthorizationAndHospitalRole(t *testing.T) {
 			Status:     ride.StatusInProgress,
 		},
 	}}
-	svc := NewService(store, lk, nil, nil, nil, rides, &fakeAccounts{}, nil, nil, nil, nil, ServiceConfig{})
+	svc := NewService(store, lk, nil, nil, nil, rides, &fakeAccounts{}, nil, nil, ServiceConfig{})
 
 	// Wrong hospital MD cannot start triage call for this ride
 	if _, err := svc.InitiateCall(context.Background(), InitiateInput{

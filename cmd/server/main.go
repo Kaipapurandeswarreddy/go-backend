@@ -290,14 +290,11 @@ func main() {
 		rideStore,
 		authStore,
 		hospitalStore,
-		adminStore,
-		nil,
 		nil,
 		calling.ServiceConfig{
-			RingTimeout:         time.Duration(appConfig.CallRingTimeoutSec) * time.Second,
-			PostRideGrace:       time.Duration(appConfig.CallPostRideGraceSec) * time.Second,
-			PSTNFallbackTimeout: time.Duration(appConfig.CallPSTNFallbackTimeoutSec) * time.Second,
-			TokenTTL:            15 * time.Minute,
+			RingTimeout:   time.Duration(appConfig.CallRingTimeoutSec) * time.Second,
+			PostRideGrace: time.Duration(appConfig.CallPostRideGraceSec) * time.Second,
+			TokenTTL:      15 * time.Minute,
 		},
 	)
 	callingService.SubscribeToRideEvents(eventBus)
@@ -478,7 +475,6 @@ func main() {
 	mux.Handle("POST /api/v2/calls/{id}/decline", jwtAuth(http.HandlerFunc(callingHandler.HandleDeclineCall)))
 	mux.Handle("POST /api/v2/calls/{id}/cancel", jwtAuth(http.HandlerFunc(callingHandler.HandleCancelCall)))
 	mux.Handle("POST /api/v2/calls/{id}/end", jwtAuth(http.HandlerFunc(callingHandler.HandleEndCall)))
-	mux.Handle("POST /api/v2/calls/{id}/fallback-pstn", jwtAuth(http.HandlerFunc(callingHandler.HandleFallbackPSTN)))
 	mux.Handle("GET /api/v2/calls/active", jwtAuth(http.HandlerFunc(callingHandler.HandleGetActiveCalls)))
 	mux.Handle("GET /api/v2/rides/{id}/calls", jwtAuth(http.HandlerFunc(callingHandler.HandleListRideCalls)))
 	mux.HandleFunc("POST /api/v2/webhooks/livekit", callingHandler.HandleLiveKitWebhook)

@@ -59,14 +59,6 @@ type HospitalLookup interface {
 	FindByID(ctx context.Context, id string) (*admin.Hospital, error)
 }
 
-type AdminLookup interface {
-	FindAdminByID(ctx context.Context, id string) (*admin.Admin, error)
-}
-
-type PSTNCaller interface {
-	InitiateCallMasking(fromNumber, toNumber string) (string, error)
-}
-
 type PresenceChecker interface {
 	IsConnected(role, id string) bool
 }
@@ -77,10 +69,9 @@ type PushSender interface {
 }
 
 type ServiceConfig struct {
-	RingTimeout         time.Duration
-	PostRideGrace       time.Duration
-	PSTNFallbackTimeout time.Duration
-	TokenTTL            time.Duration
+	RingTimeout   time.Duration
+	PostRideGrace time.Duration
+	TokenTTL      time.Duration
 }
 
 type Service struct {
@@ -92,8 +83,6 @@ type Service struct {
 	rides     RideLookup
 	accounts  AccountLookup
 	hospitals HospitalLookup
-	admins    AdminLookup
-	pstn      PSTNCaller
 	presence  PresenceChecker
 	cfg       ServiceConfig
 }
@@ -107,8 +96,6 @@ func NewService(
 	rides RideLookup,
 	accounts AccountLookup,
 	hospitals HospitalLookup,
-	admins AdminLookup,
-	pstn PSTNCaller,
 	presence PresenceChecker,
 	cfg ServiceConfig,
 ) *Service {
@@ -117,9 +104,6 @@ func NewService(
 	}
 	if cfg.PostRideGrace <= 0 {
 		cfg.PostRideGrace = 15 * time.Minute
-	}
-	if cfg.PSTNFallbackTimeout <= 0 {
-		cfg.PSTNFallbackTimeout = 8 * time.Second
 	}
 	if cfg.TokenTTL <= 0 {
 		cfg.TokenTTL = 15 * time.Minute
@@ -133,8 +117,6 @@ func NewService(
 		rides:     rides,
 		accounts:  accounts,
 		hospitals: hospitals,
-		admins:    admins,
-		pstn:      pstn,
 		presence:  presence,
 		cfg:       cfg,
 	}
@@ -736,45 +718,6 @@ func (s *Service) EndCall(ctx context.Context, callID, actorRole, actorID, hospi
 	return updated, nil
 }
 
-func (s *Service) FallbackToPSTN(ctx context.Context, callID, actorRole, actorID, hospitalCtxID string) (string, error) {
-	if s.pstn == nil {
-		return "", ErrPSTNUnavailable
-	}
-	sess, err := s.store.GetCallByID(ctx, callID)
-	if err != nil || sess == nil {
-		return "", ErrNotFound
-	}
-	if !sess.IsParticipant(actorRole, actorID, hospitalCtxID) {
-		return "", ErrForbidden
-	}
-	fromNum := s.resolveMobile(ctx, actorRole, actorID)
-	targetRole, targetID := sess.CalleeRole, ""
-	if sess.CalleeID != nil {
-		targetID = *sess.CalleeID
-	}
-	if sess.InitiatorID != nil && actorID != *sess.InitiatorID {
-		targetRole = sess.InitiatorRole
-		targetID = *sess.InitiatorID
-	}
-	toNum := s.resolveMobile(ctx, targetRole, targetID)
-	if fromNum == "" || toNum == "" {
-		return "", ErrPSTNUnavailable
-	}
-	cli, err := s.pstn.InitiateCallMasking(fromNum, toNum)
-	if err != nil {
-		return "", err
-	}
-	reason := "pstn_fallback"
-	updated, transErr := s.store.TransitionCallStatus(ctx, callID, []CallStatus{StatusInitiated, StatusRinging}, StatusFallbackPSTN, &reason, true)
-	if transErr == nil && updated != nil {
-		metrics.CallPSTNFallbackTotal.WithLabelValues("voip_unanswered").Inc()
-		s.publishSignal(eventbus.ChannelCallStateChanged, signalFromSession(updated))
-		go s.dispatchCancelWake(updated)
-		go s.cleanupLiveKitRoom(updated.RoomName)
-	}
-	return cli, nil
-}
-
 func (s *Service) GetActiveCalls(ctx context.Context, role, id, hospitalID string) ([]CallSession, error) {
 	return s.store.GetActiveCallsForEntity(ctx, role, id, hospitalID)
 }
@@ -1046,37 +989,6 @@ func (s *Service) lookupLegacyFCMToken(ctx context.Context, role, id string) str
 	case "driver", "unvrf_driver":
 		if t, err := s.accounts.GetDriverFCMToken(ctx, id); err == nil && t != nil {
 			return *t
-		}
-	}
-	return ""
-}
-
-func (s *Service) resolveMobile(ctx context.Context, role, id string) string {
-	if s.accounts == nil || !ids.IsValid(id) {
-		return ""
-	}
-	switch role {
-	case "user":
-		if u, err := s.accounts.FindUserByID(ctx, id); err == nil && u != nil {
-			return u.Mobile
-		}
-	case "driver", "unvrf_driver":
-		if d, err := s.accounts.FindDriverByID(ctx, id); err == nil && d != nil {
-			return d.Mobile
-		}
-	case "attendant":
-		if a, err := s.accounts.FindAmbulanceAttendantByID(ctx, id); err == nil && a != nil {
-			return a.Mobile
-		}
-	case "hospital_md":
-		if m, err := s.accounts.FindHospitalMDByID(ctx, id); err == nil && m != nil {
-			return m.Mobile
-		}
-	case "admin":
-		if s.admins != nil {
-			if a, err := s.admins.FindAdminByID(ctx, id); err == nil && a != nil {
-				return a.Mobile
-			}
 		}
 	}
 	return ""

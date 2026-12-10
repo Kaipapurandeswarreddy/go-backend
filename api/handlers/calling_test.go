@@ -154,7 +154,7 @@ func TestCallingHandlerTokenRegistrationAndCallLifecycle(t *testing.T) {
 		nil, nil, nil,
 		&stubRides{r: &ride.Ride{ID: rideID, UserID: userID, DriverID: &driverID, Status: ride.StatusAssigned}},
 		&stubAccounts{},
-		nil, nil, nil, nil,
+		nil, nil,
 		calling.ServiceConfig{},
 	)
 	h := NewCallingHandler(svc)

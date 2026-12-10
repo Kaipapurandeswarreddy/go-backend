@@ -116,11 +116,6 @@ var (
 		Buckets: []float64{0.5, 1, 2, 4, 8, 15, 30},
 	})
 
-	CallPSTNFallbackTotal = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "ambigo_call_pstn_fallback_total",
-		Help: "Total calls escalated to Cloudshope PSTN fallback",
-	}, []string{"reason"})
-
 	APNsVoIPErrorsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "ambigo_apns_voip_errors_total",
 		Help: "Apple PushKit VoIP HTTP/2 delivery failures by status",

@@ -43,7 +43,7 @@ func writeCallServiceError(w http.ResponseWriter, err error) {
 		response.ErrorWithReason(w, err.Error(), "call_busy", http.StatusConflict)
 	case errors.Is(err, calling.ErrInvalidTransition), errors.Is(err, calling.ErrRideNotCallable):
 		response.ErrorWithReason(w, err.Error(), "invalid_call_state", http.StatusConflict)
-	case errors.Is(err, calling.ErrLiveKitDisabled), errors.Is(err, calling.ErrPSTNUnavailable):
+	case errors.Is(err, calling.ErrLiveKitDisabled):
 		response.Error(w, err.Error(), http.StatusServiceUnavailable)
 	default:
 		response.Error(w, "Call request failed", http.StatusInternalServerError)
@@ -200,21 +200,6 @@ func (h *CallingHandler) HandleEndCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.Success(w, http.StatusOK, sess)
-}
-
-func (h *CallingHandler) HandleFallbackPSTN(w http.ResponseWriter, r *http.Request) {
-	id, role, hospitalID := callerActorFromContext(r)
-	callID := r.PathValue("id")
-	cli, err := h.Service.FallbackToPSTN(r.Context(), callID, role, id, hospitalID)
-	if err != nil {
-		writeCallServiceError(w, err)
-		return
-	}
-	response.Success(w, http.StatusOK, map[string]string{
-		"call_id":    callID,
-		"cli_number": cli,
-		"status":     string(calling.StatusFallbackPSTN),
-	})
 }
 
 func (h *CallingHandler) HandleGetActiveCalls(w http.ResponseWriter, r *http.Request) {

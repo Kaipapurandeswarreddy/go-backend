@@ -97,9 +97,8 @@ type AppConfig struct {
 	APNsVoIPKeyID               string
 	APNsTeamID                  string
 	APNsVoIPKeyPath             string
-	CallRingTimeoutSec          int
-	CallPostRideGraceSec        int
-	CallPSTNFallbackTimeoutSec  int
+	CallRingTimeoutSec   int
+	CallPostRideGraceSec int
 }
 
 // LoadConfig reads configuration from environment variables
@@ -192,9 +191,8 @@ func LoadConfig() *AppConfig {
 		APNsVoIPKeyID:              os.Getenv("APNS_VOIP_KEY_ID"),
 		APNsTeamID:                 envOrDefault("APNS_TEAM_ID", "R3K2MH8LUQ"),
 		APNsVoIPKeyPath:            os.Getenv("APNS_VOIP_KEY_PATH"),
-		CallRingTimeoutSec:         envIntOrDefault("CALL_RING_TIMEOUT_SEC", 30),
-		CallPostRideGraceSec:       envIntOrDefault("CALL_POST_RIDE_GRACE_SEC", 900),
-		CallPSTNFallbackTimeoutSec: envIntOrDefault("CALL_PSTN_FALLBACK_TIMEOUT_SEC", 8),
+		CallRingTimeoutSec:   envIntOrDefault("CALL_RING_TIMEOUT_SEC", 30),
+		CallPostRideGraceSec: envIntOrDefault("CALL_POST_RIDE_GRACE_SEC", 900),
 	}
 
 	if cfg.JWTSecret == "" {

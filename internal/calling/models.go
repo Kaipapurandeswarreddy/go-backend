@@ -23,11 +23,10 @@ const (
 	StatusInitiated    CallStatus = "INITIATED"
 	StatusRinging      CallStatus = "RINGING"
 	StatusActive       CallStatus = "ACTIVE"
-	StatusDeclined     CallStatus = "DECLINED"
-	StatusMissed       CallStatus = "MISSED"
-	StatusEnded        CallStatus = "ENDED"
-	StatusFallbackPSTN CallStatus = "FALLBACK_PSTN"
-	StatusFailed       CallStatus = "FAILED"
+	StatusDeclined  CallStatus = "DECLINED"
+	StatusMissed    CallStatus = "MISSED"
+	StatusEnded     CallStatus = "ENDED"
+	StatusFailed    CallStatus = "FAILED"
 )
 
 const (
@@ -60,7 +59,6 @@ var (
 	ErrCallerBusy         = errors.New("you already have an active call")
 	ErrLiveKitDisabled    = errors.New("livekit calling is not configured")
 	ErrRideNotCallable    = errors.New("ride is not in a callable state")
-	ErrPSTNUnavailable    = errors.New("masked carrier fallback unavailable")
 	ErrUnsupportedRequest = errors.New("invalid call parameters")
 )
 
@@ -123,7 +121,7 @@ type CallParticipant struct {
 // IsTerminal returns true if no further live media or state transitions are expected.
 func (s CallStatus) IsTerminal() bool {
 	switch s {
-	case StatusDeclined, StatusMissed, StatusEnded, StatusFallbackPSTN, StatusFailed:
+	case StatusDeclined, StatusMissed, StatusEnded, StatusFailed:
 		return true
 	default:
 		return false
