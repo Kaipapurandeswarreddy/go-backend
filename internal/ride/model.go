@@ -48,11 +48,25 @@ type TimeLog struct {
 }
 
 type ConditionUpdate struct {
+	ID        string    `db:"id" json:"id,omitempty"`
 	Level     string    `db:"level" json:"level"` // stable | serious | critical | worsening
 	Severity  int       `db:"severity" json:"severity"`
 	Note      string    `db:"note" json:"note,omitempty"`
 	Source    string    `db:"source" json:"source"` // user | attendant
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+type ChatMessage struct {
+	ID          string    `db:"id" json:"id"`
+	RideID      string    `db:"ride_id" json:"ride_id"`
+	MessageType string    `db:"message_type" json:"message_type"` // text | image
+	Body        string    `db:"body" json:"body,omitempty"`
+	MediaPath   string    `db:"media_path" json:"media_path,omitempty"`
+	MediaURL    string    `db:"-" json:"media_url,omitempty"`
+	SenderID    string    `db:"sender_id" json:"sender_id"`
+	Source      string    `db:"source" json:"source"` // attendant | user | driver | hospital
+	ClientID    string    `db:"-" json:"client_id,omitempty"`
+	CreatedAt   time.Time `db:"created_at" json:"created_at"`
 }
 
 type DispatchMetadata struct {
@@ -104,11 +118,34 @@ type Ride struct {
 	EmergencyPriority int              `db:"emergency_priority" json:"emergency_priority"`
 	PaymentMode       string           `db:"payment_mode" json:"payment_mode"` // "cash" | "online"
 	PaymentID         *string          `db:"payment_id" json:"payment_id,omitempty"`
-	Time              TimeLog          `db:"created_at" json:"time"`
+	RegionID          *string          `db:"region_id" json:"region_id,omitempty"`
+	// OtpRequired is the resolved type+region OTP flag, computed per request.
+	// Transient: never stored, never scanned (db:"-" skips pgx struct mapping;
+	// all SQL uses explicit column lists).
+	OtpRequired *bool                `db:"-" json:"otp_required,omitempty"`
+	TypeQuotes  map[string]TypeQuote `db:"-" json:"-"`
+	Time        TimeLog              `db:"created_at" json:"time"`
 	DispatchMetadata  DispatchMetadata `db:"dispatch_candidates_searched" json:"dispatch_metadata"`
 	CancellationReason string          `db:"cancellation_reason" json:"cancellation_reason,omitempty"`
 	AvailableTypes     []string         `db:"available_types" json:"available_types,omitempty"`
 	ConditionUpdates   []ConditionUpdate `db:"condition_updates" json:"condition_updates,omitempty"`
-	LatestCondition    *ConditionUpdate `db:"latest_condition" json:"latest_condition,omitempty"`
-	ConditionOnArrival *ConditionUpdate `db:"condition_on_arrival" json:"condition_on_arrival,omitempty"`
+	ChatMessages       []ChatMessage     `db:"-" json:"chat_messages,omitempty"`
+	LatestCondition    *ConditionUpdate  `db:"latest_condition" json:"latest_condition,omitempty"`
+	ConditionOnArrival *ConditionUpdate  `db:"condition_on_arrival" json:"condition_on_arrival,omitempty"`
+}
+
+// TypeQuote holds the request-time region and fare precomputed for one eligible
+// ambulance type on a typeless Book Any / SOS booking.
+type TypeQuote struct {
+	AmbTypeID string  `json:"amb_type_id"`
+	RegionID  *string `json:"region_id,omitempty"`
+	Fare      *Fare   `json:"fare"`
+}
+
+// OfferAssignment carries the winning driver's offered vehicle type, pricing
+// region, and locked fare breakdown to stamp atomically upon acceptance.
+type OfferAssignment struct {
+	AmbTypeID string  `json:"amb_type_id,omitempty"`
+	RegionID  *string `json:"region_id,omitempty"`
+	Fare      *Fare   `json:"fare_detail,omitempty"`
 }

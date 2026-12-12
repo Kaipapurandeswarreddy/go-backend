@@ -3,33 +3,70 @@ package location
 import (
 	"ambigo-backend/interfaces"
 	"errors"
+	"sort"
 	"sync"
 	"time"
 )
 
 type DriverLocation struct {
-	DriverID    string
-	Lat         float64
-	Lng         float64
-	H3Cell      string
-	Status      interfaces.DriverStatus
-	LastUpdated time.Time
-	VehicleType string
+	DriverID    string                  `json:"driver_id"`
+	DriverName  string                  `json:"driver_name,omitempty"`
+	Lat         float64                 `json:"lat"`
+	Lng         float64                 `json:"lng"`
+	H3Cell      string                  `json:"-"`
+	Status      interfaces.DriverStatus `json:"status"`
+	LastUpdated time.Time               `json:"last_updated"`
+	VehicleType string                  `json:"vehicle_type,omitempty"`
+	RideID      string                  `json:"ride_id,omitempty"`
 }
+
+// DefaultPresenceTTL is how long a driver remains in MemoryStore without a ping/heartbeat.
+const DefaultPresenceTTL = 40 * time.Second
 
 // MemoryStore implements interfaces.LocationStore using sync.RWMutex
 // for ultra-fast $O(1)$ memory lookups without hitting a database.
 type MemoryStore struct {
-	mu      sync.RWMutex
-	drivers map[string]*DriverLocation
-	cells   map[string]map[string]bool // map[h3_cell]set[driver_id]
+	mu          sync.RWMutex
+	drivers     map[string]*DriverLocation
+	cells       map[string]map[string]bool // map[h3_cell]set[driver_id]
+	presenceTTL time.Duration
 }
 
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		drivers: make(map[string]*DriverLocation),
-		cells:   make(map[string]map[string]bool),
+		drivers:     make(map[string]*DriverLocation),
+		cells:       make(map[string]map[string]bool),
+		presenceTTL: DefaultPresenceTTL,
 	}
+}
+
+// SetPresenceTTL configures how long a driver stays visible without a ping.
+func (s *MemoryStore) SetPresenceTTL(ttl time.Duration) {
+	if ttl <= 0 {
+		return
+	}
+	s.mu.Lock()
+	s.presenceTTL = ttl
+	s.mu.Unlock()
+}
+
+func (s *MemoryStore) getPresenceTTL() time.Duration {
+	if s.presenceTTL > 0 {
+		return s.presenceTTL
+	}
+	return DefaultPresenceTTL
+}
+
+// TouchDriver refreshes LastUpdated for an already-tracked driver without changing coordinates.
+func (s *MemoryStore) TouchDriver(driverID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	driver, exists := s.drivers[driverID]
+	if !exists {
+		return false
+	}
+	driver.LastUpdated = time.Now()
+	return true
 }
 
 func (s *MemoryStore) UpdateLocation(driverID string, lat float64, lng float64) error {
@@ -132,6 +169,25 @@ func (s *MemoryStore) RemoveDriver(driverID string) error {
 	return nil
 }
 
+func (s *MemoryStore) OnlineCounts() (available, busy int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	now := time.Now()
+	ttl := s.getPresenceTTL()
+	for _, d := range s.drivers {
+		if now.Sub(d.LastUpdated) > ttl {
+			continue
+		}
+		switch d.Status {
+		case interfaces.StatusAvailable:
+			available++
+		case interfaces.StatusBusy:
+			busy++
+		}
+	}
+	return available, busy
+}
+
 func (s *MemoryStore) SetDriverStatus(driverID string, status interfaces.DriverStatus) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -180,4 +236,59 @@ func (s *MemoryStore) GetDriverVehicleType(driverID string) (string, error) {
 	}
 
 	return driver.VehicleType, nil
+}
+
+func (s *MemoryStore) SetDriverIdentity(driverID, name, vehicleType string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	driver, exists := s.drivers[driverID]
+	if !exists {
+		return errors.New("driver not found")
+	}
+
+	driver.DriverName = name
+	driver.VehicleType = vehicleType
+	return nil
+}
+
+func (s *MemoryStore) SetDriverRide(driverID, rideID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	driver, exists := s.drivers[driverID]
+	if !exists {
+		return errors.New("driver not found")
+	}
+	driver.RideID = rideID
+	return nil
+}
+
+func (s *MemoryStore) FleetDriver(driverID string) (DriverLocation, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	driver, exists := s.drivers[driverID]
+	if !exists || time.Since(driver.LastUpdated) > s.getPresenceTTL() {
+		return DriverLocation{}, false
+	}
+	return *driver, true
+}
+
+func (s *MemoryStore) FleetSnapshot() []DriverLocation {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	now := time.Now()
+	ttl := s.getPresenceTTL()
+	drivers := make([]DriverLocation, 0, len(s.drivers))
+	for _, driver := range s.drivers {
+		if now.Sub(driver.LastUpdated) <= ttl {
+			drivers = append(drivers, *driver)
+		}
+	}
+	sort.Slice(drivers, func(i, j int) bool {
+		return drivers[i].DriverID < drivers[j].DriverID
+	})
+	return drivers
 }

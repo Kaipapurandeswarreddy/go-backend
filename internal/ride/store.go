@@ -65,57 +65,61 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) erro
 // JSONB columns (pickup, drop, available_types, latest_condition, condition_on_arrival) are scanned as []byte.
 const rideSelect = `SELECT id::text, user_id::text, driver_id::text, amb_type_id::text, hospital_id::text, start_otp, status, pickup, pickup_address, pickup_h3_cell, drop, drop_address, route_distance_km, route_duration_seconds, route_polyline, fare_base, fare_distance, fare_emergency, fare_night, fare_waiting, fare_total, fare_driver_share, fare_referral_discount, fare_currency, emergency_type, emergency_priority, payment_mode, payment_id::text, created_at, assigned_at, arrived_at, started_at, completed_at, cancelled_at, dispatch_candidates_searched, dispatch_offers_sent, dispatch_offers_declined, dispatch_offers_timed_out, dispatch_assignment_latency_ms, cancellation_reason, available_types, latest_condition, condition_on_arrival FROM rides`
 
+// rideAdminSummarySelect omits heavy polyline and unused JSONB blobs for admin
+// list views while keeping the exact scan column order of rideSelect.
+const rideAdminSummarySelect = `SELECT id::text, user_id::text, driver_id::text, amb_type_id::text, hospital_id::text, NULL::text, status, pickup, pickup_address, pickup_h3_cell, drop, drop_address, route_distance_km, route_duration_seconds, NULL::text, fare_base, fare_distance, fare_emergency, fare_night, fare_waiting, fare_total, fare_driver_share, fare_referral_discount, fare_currency, emergency_type, emergency_priority, payment_mode, payment_id::text, created_at, assigned_at, arrived_at, started_at, completed_at, cancelled_at, dispatch_candidates_searched, dispatch_offers_sent, dispatch_offers_declined, dispatch_offers_timed_out, dispatch_assignment_latency_ms, cancellation_reason, NULL::jsonb, latest_condition, NULL::jsonb FROM rides`
+
 // scanRide scans a single row into a Ride. Handles JSONB unmarshaling and NULLs.
 func scanRide(row pgx.Row) (*Ride, error) {
 	var (
-		id                    string
-		userID                string
-		driverIDNS            sql.NullString
-		ambTypeIDNS           sql.NullString
-		hospitalIDNS          sql.NullString
-		startOTPNS            sql.NullString
-		status                string
-		pickupJSON            []byte
-		pickupAddress         string
-		pickupH3Cell          string
-		dropJSON              []byte
-		dropAddress           string
-		routeDistance         sql.NullFloat64
-		routeDuration         sql.NullInt32
-		routePolylineNS       sql.NullString
-		fareBase              sql.NullFloat64
-		fareDistance          sql.NullFloat64
-		fareEmergency         sql.NullFloat64
-		fareNight             sql.NullFloat64
-		fareWaiting           sql.NullFloat64
-		fareTotal             sql.NullFloat64
-		fareDriverShare       sql.NullFloat64
-		fareReferralDiscount  sql.NullFloat64
-		fareCurrencyNS        sql.NullString
-		emergencyTypeNS       sql.NullString
-		emergencyPriority     int
-		paymentMode           string
-		paymentIDNS           sql.NullString
-		createdAt             time.Time
-		assignedAt            sql.NullTime
-		arrivedAt             sql.NullTime
-		startedAt             sql.NullTime
-		completedAt           sql.NullTime
-		cancelledAt           sql.NullTime
-		dispatchCandidates    int
-		dispatchOffersSent    int
+		id                     string
+		userIDNS               sql.NullString
+		driverIDNS             sql.NullString
+		ambTypeIDNS            sql.NullString
+		hospitalIDNS           sql.NullString
+		startOTPNS             sql.NullString
+		status                 string
+		pickupJSON             []byte
+		pickupAddress          string
+		pickupH3Cell           string
+		dropJSON               []byte
+		dropAddress            string
+		routeDistance          sql.NullFloat64
+		routeDuration          sql.NullInt32
+		routePolylineNS        sql.NullString
+		fareBase               sql.NullFloat64
+		fareDistance           sql.NullFloat64
+		fareEmergency          sql.NullFloat64
+		fareNight              sql.NullFloat64
+		fareWaiting            sql.NullFloat64
+		fareTotal              sql.NullFloat64
+		fareDriverShare        sql.NullFloat64
+		fareReferralDiscount   sql.NullFloat64
+		fareCurrencyNS         sql.NullString
+		emergencyTypeNS        sql.NullString
+		emergencyPriority      int
+		paymentMode            string
+		paymentIDNS            sql.NullString
+		createdAt              time.Time
+		assignedAt             sql.NullTime
+		arrivedAt              sql.NullTime
+		startedAt              sql.NullTime
+		completedAt            sql.NullTime
+		cancelledAt            sql.NullTime
+		dispatchCandidates     int
+		dispatchOffersSent     int
 		dispatchOffersDeclined int
 		dispatchOffersTimedOut int
-		dispatchLatency       int
-		cancellationReasonNS  sql.NullString
-		availableTypesJSON    []byte
-		latestConditionJSON   []byte
+		dispatchLatency        int
+		cancellationReasonNS   sql.NullString
+		availableTypesJSON     []byte
+		latestConditionJSON    []byte
 		conditionOnArrivalJSON []byte
 	)
 
 	err := row.Scan(
 		&id,
-		&userID,
+		&userIDNS,
 		&driverIDNS,
 		&ambTypeIDNS,
 		&hospitalIDNS,
@@ -164,7 +168,7 @@ func scanRide(row pgx.Row) (*Ride, error) {
 
 	r := &Ride{
 		ID:                id,
-		UserID:            userID,
+		UserID:            userIDNS.String,
 		Status:            RideStatus(status),
 		PickupAddress:     pickupAddress,
 		PickupH3Cell:      pickupH3Cell,
@@ -337,53 +341,53 @@ func scanRides(rows pgx.Rows) ([]*Ride, error) {
 		// Reuse scan by creating a row wrapper: rows as pgx.Row is not directly compatible,
 		// so we manually scan here with same variables.
 		var (
-			id                    string
-			userID                string
-			driverIDNS            sql.NullString
-			ambTypeIDNS           sql.NullString
-			hospitalIDNS          sql.NullString
-			startOTPNS            sql.NullString
-			status                string
-			pickupJSON            []byte
-			pickupAddress         string
-			pickupH3Cell          string
-			dropJSON              []byte
-			dropAddress           string
-			routeDistance         sql.NullFloat64
-			routeDuration         sql.NullInt32
-			routePolylineNS       sql.NullString
-			fareBase              sql.NullFloat64
-			fareDistance          sql.NullFloat64
-			fareEmergency         sql.NullFloat64
-			fareNight             sql.NullFloat64
-			fareWaiting           sql.NullFloat64
-			fareTotal             sql.NullFloat64
-			fareDriverShare       sql.NullFloat64
-			fareReferralDiscount  sql.NullFloat64
-			fareCurrencyNS        sql.NullString
-			emergencyTypeNS       sql.NullString
-			emergencyPriority     int
-			paymentMode           string
-			paymentIDNS           sql.NullString
-			createdAt             time.Time
-			assignedAt            sql.NullTime
-			arrivedAt             sql.NullTime
-			startedAt             sql.NullTime
-			completedAt           sql.NullTime
-			cancelledAt           sql.NullTime
-			dispatchCandidates    int
-			dispatchOffersSent    int
+			id                     string
+			userIDNS               sql.NullString
+			driverIDNS             sql.NullString
+			ambTypeIDNS            sql.NullString
+			hospitalIDNS           sql.NullString
+			startOTPNS             sql.NullString
+			status                 string
+			pickupJSON             []byte
+			pickupAddress          string
+			pickupH3Cell           string
+			dropJSON               []byte
+			dropAddress            string
+			routeDistance          sql.NullFloat64
+			routeDuration          sql.NullInt32
+			routePolylineNS        sql.NullString
+			fareBase               sql.NullFloat64
+			fareDistance           sql.NullFloat64
+			fareEmergency          sql.NullFloat64
+			fareNight              sql.NullFloat64
+			fareWaiting            sql.NullFloat64
+			fareTotal              sql.NullFloat64
+			fareDriverShare        sql.NullFloat64
+			fareReferralDiscount   sql.NullFloat64
+			fareCurrencyNS         sql.NullString
+			emergencyTypeNS        sql.NullString
+			emergencyPriority      int
+			paymentMode            string
+			paymentIDNS            sql.NullString
+			createdAt              time.Time
+			assignedAt             sql.NullTime
+			arrivedAt              sql.NullTime
+			startedAt              sql.NullTime
+			completedAt            sql.NullTime
+			cancelledAt            sql.NullTime
+			dispatchCandidates     int
+			dispatchOffersSent     int
 			dispatchOffersDeclined int
 			dispatchOffersTimedOut int
-			dispatchLatency       int
-			cancellationReasonNS  sql.NullString
-			availableTypesJSON    []byte
-			latestConditionJSON   []byte
+			dispatchLatency        int
+			cancellationReasonNS   sql.NullString
+			availableTypesJSON     []byte
+			latestConditionJSON    []byte
 			conditionOnArrivalJSON []byte
 		)
 		err := rows.Scan(
 			&id,
-			&userID,
+			&userIDNS,
 			&driverIDNS,
 			&ambTypeIDNS,
 			&hospitalIDNS,
@@ -431,7 +435,7 @@ func scanRides(rows pgx.Rows) ([]*Ride, error) {
 		}
 		r := &Ride{
 			ID:                id,
-			UserID:            userID,
+			UserID:            userIDNS.String,
 			Status:            RideStatus(status),
 			PickupAddress:     pickupAddress,
 			PickupH3Cell:      pickupH3Cell,
@@ -707,9 +711,13 @@ func (s *Store) CreateRide(ctx context.Context, ride *Ride) error {
 		conditionOnArrivalArg = data
 	}
 
+	var regionIDArg interface{}
+	if ride.RegionID != nil && *ride.RegionID != "" {
+		regionIDArg = *ride.RegionID
+	}
 	_, err = s.db.Exec(ctx,
-		`INSERT INTO rides (id, user_id, driver_id, amb_type_id, hospital_id, start_otp, status, pickup, pickup_address, pickup_h3_cell, drop, drop_address, route_distance_km, route_duration_seconds, route_polyline, fare_base, fare_distance, fare_emergency, fare_night, fare_waiting, fare_total, fare_driver_share, fare_referral_discount, fare_currency, emergency_type, emergency_priority, payment_mode, payment_id, created_at, assigned_at, arrived_at, started_at, completed_at, cancelled_at, dispatch_candidates_searched, dispatch_offers_sent, dispatch_offers_declined, dispatch_offers_timed_out, dispatch_assignment_latency_ms, cancellation_reason, available_types, latest_condition, condition_on_arrival)
-		 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28::uuid, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41::jsonb, $42::jsonb, $43::jsonb)`,
+		`INSERT INTO rides (id, user_id, driver_id, amb_type_id, hospital_id, start_otp, status, pickup, pickup_address, pickup_h3_cell, drop, drop_address, route_distance_km, route_duration_seconds, route_polyline, fare_base, fare_distance, fare_emergency, fare_night, fare_waiting, fare_total, fare_driver_share, fare_referral_discount, fare_currency, emergency_type, emergency_priority, payment_mode, payment_id, created_at, assigned_at, arrived_at, started_at, completed_at, cancelled_at, dispatch_candidates_searched, dispatch_offers_sent, dispatch_offers_declined, dispatch_offers_timed_out, dispatch_assignment_latency_ms, cancellation_reason, available_types, latest_condition, condition_on_arrival, region_id)
+		 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6, $7, $8::jsonb, $9, $10, $11::jsonb, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28::uuid, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41::jsonb, $42::jsonb, $43::jsonb, $44::uuid)`,
 		ride.ID,
 		ride.UserID,
 		driverIDArg,
@@ -753,16 +761,70 @@ func (s *Store) CreateRide(ctx context.Context, ride *Ride) error {
 		availableTypesArg,
 		latestConditionArg,
 		conditionOnArrivalArg,
+		regionIDArg,
 	)
 	return err
 }
 
-// AtomicAssignDriver safely assigns a driver to a ride ONLY if the ride is still SEARCHING.
+// GetRideRegionID returns the saved pricing region for a ride (nil = global).
+func (s *Store) GetRideRegionID(ctx context.Context, rideID string) (*string, error) {
+	var v *string
+	err := s.db.QueryRow(ctx, `SELECT region_id::text FROM rides WHERE id=$1::uuid`, rideID).Scan(&v)
+	if err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// AtomicAssignDriver safely assigns a driver to a ride ONLY if the ride is still SEARCHING,
+// atomically stamping the winning offer's ambulance type, region, and fare when not already locked.
 // Prevents double-booking. Uses single-statement CAS: UPDATE ... WHERE id=$1::uuid AND status='SEARCHING'
-func (s *Store) AtomicAssignDriver(ctx context.Context, rideID string, driverID string) error {
+func (s *Store) AtomicAssignDriver(ctx context.Context, rideID string, driverID string, assign *OfferAssignment) error {
+	var ambTypeIDArg, regionIDArg interface{}
+	var fareBaseArg, fareDistArg, fareEmgArg, fareNightArg, fareWaitArg, fareTotalArg, fareShareArg, fareCurrencyArg interface{}
+	if assign != nil {
+		if assign.AmbTypeID != "" {
+			ambTypeIDArg = assign.AmbTypeID
+		}
+		if assign.RegionID != nil && *assign.RegionID != "" {
+			regionIDArg = *assign.RegionID
+		}
+		if assign.Fare != nil {
+			fareBaseArg = assign.Fare.BaseFare
+			fareDistArg = assign.Fare.DistanceFare
+			fareEmgArg = assign.Fare.EmergencySurcharge
+			fareNightArg = assign.Fare.NightSurcharge
+			fareWaitArg = assign.Fare.WaitingCharge
+			fareTotalArg = assign.Fare.Total
+			fareShareArg = assign.Fare.DriverShare
+			if assign.Fare.Currency != "" {
+				fareCurrencyArg = assign.Fare.Currency
+			}
+		}
+	}
+
 	tag, err := s.db.Exec(ctx,
-		`UPDATE rides SET status='ASSIGNED', driver_id=$2::uuid, assigned_at=now() WHERE id=$1::uuid AND status='SEARCHING' RETURNING *`,
+		`UPDATE rides
+		 SET status='ASSIGNED',
+		     driver_id=$2::uuid,
+		     assigned_at=now(),
+		     amb_type_id=COALESCE(amb_type_id, $3::uuid),
+		     region_id=COALESCE(region_id, $4::uuid),
+		     fare_base=COALESCE(fare_base, $5::numeric),
+		     fare_distance=COALESCE(fare_distance, $6::numeric),
+		     fare_emergency=COALESCE(fare_emergency, $7::numeric),
+		     fare_night=COALESCE(fare_night, $8::numeric),
+		     fare_waiting=COALESCE(fare_waiting, $9::numeric),
+		     fare_total=COALESCE(fare_total, $10::numeric),
+		     fare_driver_share=COALESCE(fare_driver_share, $11::numeric),
+		     fare_currency=COALESCE(NULLIF(fare_currency, ''), NULLIF($12::text, ''), 'INR')
+		 WHERE id=$1::uuid
+		   AND status='SEARCHING'
+		   AND (amb_type_id IS NOT NULL OR $3::uuid IS NOT NULL)
+		 RETURNING *`,
 		rideID, driverID,
+		ambTypeIDArg, regionIDArg,
+		fareBaseArg, fareDistArg, fareEmgArg, fareNightArg, fareWaitArg, fareTotalArg, fareShareArg, fareCurrencyArg,
 	)
 	if err != nil {
 		return err
@@ -850,6 +912,31 @@ func (s *Store) GetRideByID(ctx context.Context, rideID string) (*Ride, error) {
 	return ride, nil
 }
 
+type ActiveDriverRide struct {
+	RideID   string
+	DriverID string
+	Status   RideStatus
+}
+
+func (s *Store) ListActiveDriverRides(ctx context.Context) ([]ActiveDriverRide, error) {
+	rows, err := s.db.Query(ctx, `SELECT id::text, driver_id::text, status
+		FROM rides
+		WHERE driver_id IS NOT NULL AND status IN ('ASSIGNED','ARRIVED','IN_PROGRESS')`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	active := make([]ActiveDriverRide, 0)
+	for rows.Next() {
+		var item ActiveDriverRide
+		if err := rows.Scan(&item.RideID, &item.DriverID, &item.Status); err != nil {
+			return nil, err
+		}
+		active = append(active, item)
+	}
+	return active, rows.Err()
+}
+
 // GetRideHistory returns a paginated list of rides for a specific user or driver.
 func (s *Store) GetRideHistory(ctx context.Context, entityID string, role string, limit, skip int64) ([]*Ride, error) {
 	if role != "user" && role != "driver" {
@@ -893,6 +980,57 @@ func (s *Store) UpdateRideFare(ctx context.Context, rideID string, fare *Fare) e
 	return err
 }
 
+// UpdateRidePayment links a ride to its bill and records the settled payment
+// mode, so completion state is readable from the ride row alone.
+func (s *Store) UpdateRidePayment(ctx context.Context, rideID string, paymentID string, paymentMode string) error {
+	_, err := s.db.Exec(ctx,
+		`UPDATE rides SET payment_id=$2::uuid, payment_mode=$3 WHERE id=$1::uuid`,
+		rideID, paymentID, paymentMode,
+	)
+	return err
+}
+
+// GetLatestCompletedRide returns the newest COMPLETED ride for a user,
+// optionally restricted by ride id and completion time. Bounded so an old
+// receipt cannot resurface on every app launch.
+func (s *Store) GetLatestCompletedRide(ctx context.Context, userID string, rideID string, completedAfter *time.Time) (*Ride, error) {
+	var (
+		row pgx.Row
+	)
+	switch {
+	case rideID != "":
+		row = s.db.QueryRow(ctx, rideSelect+` WHERE id=$1::uuid AND user_id=$2::uuid AND status='COMPLETED'`, rideID, userID)
+	case completedAfter != nil:
+		row = s.db.QueryRow(ctx, rideSelect+` WHERE user_id=$1::uuid AND status='COMPLETED' AND completed_at >= $2 ORDER BY completed_at DESC LIMIT 1`, userID, *completedAfter)
+	default:
+		row = s.db.QueryRow(ctx, rideSelect+` WHERE user_id=$1::uuid AND status='COMPLETED' ORDER BY completed_at DESC LIMIT 1`, userID)
+	}
+	ride, err := scanRide(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return ride, nil
+}
+
+// EscalateEmergencyForStoppedVehicle flips a normal IN_PROGRESS ride to
+// emergency priority after a confirmed 5-minute stop. The guarded WHERE
+// clause makes it idempotent: SOS rides, finished rides, or repeat calls
+// affect 0 rows and report escalated=false. Fare is intentionally untouched
+// (locked at booking time).
+func (s *Store) EscalateEmergencyForStoppedVehicle(ctx context.Context, rideID string) (bool, error) {
+	tag, err := s.db.Exec(ctx,
+		`UPDATE rides SET emergency_priority=10, emergency_type=COALESCE(NULLIF(emergency_type,''),'stopped_vehicle') WHERE id=$1::uuid AND status='IN_PROGRESS' AND emergency_priority=0`,
+		rideID,
+	)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 // CancelStaleSearchingRides cancels all rides in SEARCHING state older than maxAge.
 // Returns the count of cancelled rides.
 func (s *Store) CancelStaleSearchingRides(ctx context.Context, maxAge time.Duration) (int64, error) {
@@ -925,6 +1063,54 @@ func (s *Store) ListRidesByStatus(ctx context.Context, statuses []RideStatus, li
 	return rides, nil
 }
 
+// ListAdminRidesByStatus returns a slim paginated or delta-synced list of rides
+// for the admin console without pulling heavy polyline or unused JSONB blobs.
+func (s *Store) ListAdminRidesByStatus(ctx context.Context, statuses []RideStatus, limit, skip int64, updatedSince *time.Time) ([]*Ride, error) {
+	strs := make([]string, len(statuses))
+	for i, st := range statuses {
+		strs[i] = string(st)
+	}
+	var (
+		rows pgx.Rows
+		err  error
+	)
+	if updatedSince != nil && !updatedSince.IsZero() {
+		rows, err = s.db.Query(ctx, rideAdminSummarySelect+` WHERE status = ANY($1) AND updated_at > $2 ORDER BY updated_at DESC LIMIT $3 OFFSET $4`, strs, *updatedSince, limit, skip)
+	} else {
+		rows, err = s.db.Query(ctx, rideAdminSummarySelect+` WHERE status = ANY($1) ORDER BY created_at DESC LIMIT $2 OFFSET $3`, strs, limit, skip)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanRides(rows)
+}
+
+// OngoingRideCounts summarizes active dispatch/trip counts without row transfer.
+type OngoingRideCounts struct {
+	Searching  int64 `json:"searching"`
+	Assigned   int64 `json:"assigned"`
+	Arrived    int64 `json:"arrived"`
+	InProgress int64 `json:"in_progress"`
+	Total      int64 `json:"total"`
+}
+
+// CountOngoingRides counts active rides in a single aggregate SQL query.
+func (s *Store) CountOngoingRides(ctx context.Context) (OngoingRideCounts, error) {
+	var c OngoingRideCounts
+	err := s.db.QueryRow(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE status = 'SEARCHING'),
+			COUNT(*) FILTER (WHERE status = 'ASSIGNED'),
+			COUNT(*) FILTER (WHERE status = 'ARRIVED'),
+			COUNT(*) FILTER (WHERE status = 'IN_PROGRESS'),
+			COUNT(*)
+		FROM rides
+		WHERE status IN ('SEARCHING', 'ASSIGNED', 'ARRIVED', 'IN_PROGRESS')`).
+		Scan(&c.Searching, &c.Assigned, &c.Arrived, &c.InProgress, &c.Total)
+	return c, err
+}
+
 // GetCurrentRide returns the currently active ride (if any) for a user or driver.
 // Active = SEARCHING, ASSIGNED, ARRIVED, IN_PROGRESS, ordered by created_at DESC.
 func (s *Store) GetCurrentRide(ctx context.Context, entityID string, role string) (*Ride, error) {
@@ -946,6 +1132,9 @@ func (s *Store) GetCurrentRide(ctx context.Context, entityID string, role string
 // In Postgres this is INSERT INTO ride_condition_updates + UPDATE rides SET latest_condition.
 // Replaces Mongo $push + $set atomic op.
 func (s *Store) AppendConditionUpdate(ctx context.Context, rideID string, upd ConditionUpdate) error {
+	if upd.ID == "" {
+		upd.ID = ids.New()
+	}
 	data, err := json.Marshal(upd)
 	if err != nil {
 		return fmt.Errorf("marshal condition: %w", err)
@@ -959,7 +1148,7 @@ func (s *Store) AppendConditionUpdate(ctx context.Context, rideID string, upd Co
 		defer func() { _ = tx.Rollback(ctx) }()
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO ride_condition_updates (id, ride_id, level, severity, note, source, created_at) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)`,
-			ids.New(), rideID, upd.Level, upd.Severity, upd.Note, upd.Source, upd.CreatedAt,
+			upd.ID, rideID, upd.Level, upd.Severity, upd.Note, upd.Source, upd.CreatedAt,
 		); err != nil {
 			return err
 		}
@@ -971,7 +1160,7 @@ func (s *Store) AppendConditionUpdate(ctx context.Context, rideID string, upd Co
 	// Fallback without pool Tx (e.g. when using DBTX directly)
 	if _, err := s.db.Exec(ctx,
 		`INSERT INTO ride_condition_updates (id, ride_id, level, severity, note, source, created_at) VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)`,
-		ids.New(), rideID, upd.Level, upd.Severity, upd.Note, upd.Source, upd.CreatedAt,
+		upd.ID, rideID, upd.Level, upd.Severity, upd.Note, upd.Source, upd.CreatedAt,
 	); err != nil {
 		return err
 	}
@@ -1039,7 +1228,7 @@ func (s *Store) ListRidesByHospitalSince(ctx context.Context, hospitalID string,
 // ListConditionUpdates returns full chat history for a ride, ordered oldest -> newest.
 // Used by hospital portal to render WhatsApp-like timeline instead of just latest_condition.
 func (s *Store) ListConditionUpdates(ctx context.Context, rideID string) ([]ConditionUpdate, error) {
-	rows, err := s.db.Query(ctx, `SELECT level, severity, note, source, created_at FROM ride_condition_updates WHERE ride_id=$1::uuid ORDER BY created_at ASC`, rideID)
+	rows, err := s.db.Query(ctx, `SELECT id::text, level, severity, note, source, created_at FROM ride_condition_updates WHERE ride_id=$1::uuid ORDER BY created_at ASC`, rideID)
 	if err != nil {
 		return nil, err
 	}
@@ -1047,7 +1236,7 @@ func (s *Store) ListConditionUpdates(ctx context.Context, rideID string) ([]Cond
 	var out []ConditionUpdate
 	for rows.Next() {
 		var cu ConditionUpdate
-		if err := rows.Scan(&cu.Level, &cu.Severity, &cu.Note, &cu.Source, &cu.CreatedAt); err != nil {
+		if err := rows.Scan(&cu.ID, &cu.Level, &cu.Severity, &cu.Note, &cu.Source, &cu.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, cu)
@@ -1067,7 +1256,7 @@ func (s *Store) ListConditionUpdatesBatch(ctx context.Context, rideIDs []string)
 	if len(rideIDs) == 0 {
 		return map[string][]ConditionUpdate{}, nil
 	}
-	rows, err := s.db.Query(ctx, `SELECT ride_id::text, level, severity, note, source, created_at FROM ride_condition_updates WHERE ride_id = ANY($1::uuid[]) ORDER BY ride_id, created_at ASC`, rideIDs)
+	rows, err := s.db.Query(ctx, `SELECT ride_id::text, id::text, level, severity, note, source, created_at FROM ride_condition_updates WHERE ride_id = ANY($1::uuid[]) ORDER BY ride_id, created_at ASC`, rideIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -1076,7 +1265,7 @@ func (s *Store) ListConditionUpdatesBatch(ctx context.Context, rideIDs []string)
 	for rows.Next() {
 		var rideID string
 		var cu ConditionUpdate
-		if err := rows.Scan(&rideID, &cu.Level, &cu.Severity, &cu.Note, &cu.Source, &cu.CreatedAt); err != nil {
+		if err := rows.Scan(&rideID, &cu.ID, &cu.Level, &cu.Severity, &cu.Note, &cu.Source, &cu.CreatedAt); err != nil {
 			return nil, err
 		}
 		m[rideID] = append(m[rideID], cu)
@@ -1091,6 +1280,19 @@ func (s *Store) ListConditionUpdatesBatch(ctx context.Context, rideIDs []string)
 		}
 	}
 	return m, nil
+}
+
+// UpdateRideActuals persists gated re-rate results: actual drop/route + new fare.
+// Estimate stays in route_*/drop; actuals go to actual_* for dispute audit.
+func (s *Store) UpdateRideActuals(ctx context.Context, rideID string, actualDrop []byte, actualKm float64, actualSecs int, polyline string, fare *Fare, reason string) error {
+	if fare == nil {
+		return errors.New("nil fare")
+	}
+	_, err := s.db.Exec(ctx,
+		`UPDATE rides SET actual_drop=$2::jsonb, actual_distance_km=$3, actual_duration_seconds=$4, actual_polyline=$5, fare_base=$6, fare_distance=$7, fare_emergency=$8, fare_night=$9, fare_waiting=$10, fare_total=$11, fare_driver_share=$12, fare_referral_discount=$13, fare_currency=$14, fare_recalc_reason=$15 WHERE id=$1::uuid`,
+		rideID, actualDrop, actualKm, actualSecs, polyline,
+		fare.BaseFare, fare.DistanceFare, fare.EmergencySurcharge, fare.NightSurcharge, fare.WaitingCharge, fare.Total, fare.DriverShare, fare.ReferralDiscount, fare.Currency, reason)
+	return err
 }
 
 // PopulateConditionUpdates fills Ride.ConditionUpdates for each ride in slice.
@@ -1110,6 +1312,114 @@ func (s *Store) PopulateConditionUpdates(ctx context.Context, rides []*Ride) err
 	for _, r := range rides {
 		if cu, ok := batch[r.ID]; ok {
 			r.ConditionUpdates = cu
+		}
+	}
+	return nil
+}
+
+// AppendChatMessage inserts a free-text or image chat message for a ride without
+// altering rides.latest_condition.
+func (s *Store) AppendChatMessage(ctx context.Context, msg *ChatMessage) error {
+	if msg == nil {
+		return errors.New("nil chat message")
+	}
+	if msg.ID == "" {
+		msg.ID = ids.New()
+	}
+	if msg.CreatedAt.IsZero() {
+		msg.CreatedAt = time.Now().UTC()
+	}
+	_, err := s.db.Exec(ctx,
+		`INSERT INTO ride_chat_messages (id, ride_id, message_type, body, media_path, sender_id, source, created_at)
+		 VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8)`,
+		msg.ID, msg.RideID, msg.MessageType, msg.Body, msg.MediaPath, msg.SenderID, msg.Source, msg.CreatedAt,
+	)
+	return err
+}
+
+// ListChatMessages returns chat messages for a ride, ordered oldest -> newest.
+func (s *Store) ListChatMessages(ctx context.Context, rideID string) ([]ChatMessage, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT id::text, ride_id::text, message_type, body, media_path, sender_id, source, created_at
+		 FROM ride_chat_messages WHERE ride_id=$1::uuid ORDER BY created_at ASC`,
+		rideID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ChatMessage
+	for rows.Next() {
+		var m ChatMessage
+		if err := rows.Scan(&m.ID, &m.RideID, &m.MessageType, &m.Body, &m.MediaPath, &m.SenderID, &m.Source, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		if m.MediaPath != "" {
+			m.MediaURL = "/api/v2/media/view?path=" + m.MediaPath
+		}
+		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []ChatMessage{}
+	}
+	return out, nil
+}
+
+// ListChatMessagesBatch fetches chat messages for multiple rides in one query.
+func (s *Store) ListChatMessagesBatch(ctx context.Context, rideIDs []string) (map[string][]ChatMessage, error) {
+	if len(rideIDs) == 0 {
+		return map[string][]ChatMessage{}, nil
+	}
+	rows, err := s.db.Query(ctx,
+		`SELECT id::text, ride_id::text, message_type, body, media_path, sender_id, source, created_at
+		 FROM ride_chat_messages WHERE ride_id = ANY($1::uuid[]) ORDER BY ride_id, created_at ASC`,
+		rideIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := make(map[string][]ChatMessage, len(rideIDs))
+	for rows.Next() {
+		var msg ChatMessage
+		if err := rows.Scan(&msg.ID, &msg.RideID, &msg.MessageType, &msg.Body, &msg.MediaPath, &msg.SenderID, &msg.Source, &msg.CreatedAt); err != nil {
+			return nil, err
+		}
+		if msg.MediaPath != "" {
+			msg.MediaURL = "/api/v2/media/view?path=" + msg.MediaPath
+		}
+		m[msg.RideID] = append(m[msg.RideID], msg)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range rideIDs {
+		if _, ok := m[id]; !ok {
+			m[id] = []ChatMessage{}
+		}
+	}
+	return m, nil
+}
+
+// PopulateChatMessages fills Ride.ChatMessages for each ride in slice.
+func (s *Store) PopulateChatMessages(ctx context.Context, rides []*Ride) error {
+	if len(rides) == 0 {
+		return nil
+	}
+	rideIDs := make([]string, 0, len(rides))
+	for _, r := range rides {
+		rideIDs = append(rideIDs, r.ID)
+	}
+	batch, err := s.ListChatMessagesBatch(ctx, rideIDs)
+	if err != nil {
+		return err
+	}
+	for _, r := range rides {
+		if msgs, ok := batch[r.ID]; ok {
+			r.ChatMessages = msgs
 		}
 	}
 	return nil
